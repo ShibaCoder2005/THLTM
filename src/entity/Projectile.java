@@ -1,0 +1,81 @@
+package entity;
+
+import main.GamePanel;
+
+public class Projectile extends Entity {
+    Entity user;
+
+    public Projectile(GamePanel gp) {
+        super(gp);
+    }
+
+    public void set(int worldX, int worldY, String direction, boolean alive, Entity user) {
+        this.position.worldX = worldX;
+        this.position.worldY = worldY;
+        this.position.direction = direction;
+        this.flags.alive = alive;
+        this.user = user;
+        this.combat.life = this.combat.maxLife;
+
+        switch (direction) {
+            case "up":
+                physics.solidArea.width = gp.tileSize;
+                physics.solidArea.height = inventory.range;
+                break;
+            case "down":
+                physics.solidArea.width = gp.tileSize;
+                physics.solidArea.height = gp.tileSize + inventory.range;
+                break;
+            case "left":
+                physics.solidArea.width = inventory.range;
+                physics.solidArea.height = gp.tileSize;
+                break;
+            case "right":
+                physics.solidArea.width = gp.tileSize + inventory.range;
+                physics.solidArea.height = gp.tileSize;
+                break;
+        }
+    }
+
+    @Override
+    public void update() {
+        if (user instanceof Fighter caster) {
+            Fighter opponent = gp.getOpponent(caster);
+            if (opponent != null && opponent.flags.dying == false) {
+                if (gp.cChecker.checkFighter(this, opponent)) {
+                    caster.damageOpponent(opponent, combat.attack);
+                    flags.alive = false;
+                    return;
+                }
+            }
+        }
+
+        switch (position.direction) {
+            case "up":
+                position.worldY -= position.speed;
+                break;
+            case "down":
+                position.worldY += position.speed;
+                break;
+            case "left":
+                position.worldX -= position.speed;
+                break;
+            case "right":
+                position.worldX += position.speed;
+                break;
+            default:
+                break;
+        }
+
+        combat.life--;
+        if (combat.life <= 0) {
+            flags.alive = false;
+        }
+
+        timers.spriteCounter++;
+        if (timers.spriteCounter > 6) {
+            timers.spriteNum = timers.spriteNum == 1 ? 2 : 1;
+            timers.spriteCounter = 0;
+        }
+    }
+}

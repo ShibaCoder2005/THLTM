@@ -1,0 +1,72 @@
+package entity;
+
+import java.awt.image.BufferedImage;
+
+import entity.data.EntitySprites;
+
+/**
+ * Di chuyển 4 hướng: mỗi hướng 3 frame — 1 đứng im, 2 bước chân trái, 3 bước chân phải.
+ */
+public final class WalkAnimation {
+
+    public static final int IDLE = 1;
+    public static final int LEFT_STEP = 2;
+    public static final int RIGHT_STEP = 3;
+
+    private WalkAnimation() {
+    }
+
+    public static void resetToIdle(Entity entity) {
+        entity.timers.spriteNum = IDLE;
+        entity.timers.spriteCounter = 0;
+    }
+
+    public static void tick(Entity entity, int frameInterval, boolean moving) {
+        if (!moving) {
+            resetToIdle(entity);
+            return;
+        }
+
+        entity.timers.spriteCounter++;
+        if (entity.timers.spriteCounter <= frameInterval) {
+            return;
+        }
+
+        entity.timers.spriteCounter = 0;
+        entity.timers.spriteNum = switch (entity.timers.spriteNum) {
+            case IDLE -> LEFT_STEP;
+            case LEFT_STEP -> RIGHT_STEP;
+            case RIGHT_STEP -> LEFT_STEP;
+            default -> LEFT_STEP;
+        };
+    }
+
+    public static BufferedImage resolveFrame(BufferedImage idle, BufferedImage leftStep, BufferedImage rightStep,
+            int spriteNum) {
+        BufferedImage selected = switch (spriteNum) {
+            case LEFT_STEP -> leftStep;
+            case RIGHT_STEP -> rightStep;
+            default -> idle;
+        };
+        if (selected != null) {
+            return selected;
+        }
+        if (idle != null) {
+            return idle;
+        }
+        if (leftStep != null) {
+            return leftStep;
+        }
+        return rightStep;
+    }
+
+    public static BufferedImage frameForDirection(EntitySprites sprites, String direction, int spriteNum) {
+        return switch (direction) {
+            case "up" -> resolveFrame(sprites.up1, sprites.up2, sprites.up3, spriteNum);
+            case "down" -> resolveFrame(sprites.down1, sprites.down2, sprites.down3, spriteNum);
+            case "left" -> resolveFrame(sprites.left1, sprites.left2, sprites.left3, spriteNum);
+            case "right" -> resolveFrame(sprites.right1, sprites.right2, sprites.right3, spriteNum);
+            default -> null;
+        };
+    }
+}
