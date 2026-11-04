@@ -1,4 +1,4 @@
-# BKPvP Arena — Java 2D PvP
+# THLTM — BKPvP Arena
 
 Game đối kháng 1 vs 1 trên cùng máy, dùng logic **combat** và **di chuyển** của project BKMon (Java Swing).
 
