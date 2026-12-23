@@ -1,0 +1,551 @@
+/*
+ * test_unit_server.c - Bo unit test doc lap cho cac module cua Ma Ngoc Thang
+ *
+ * Kiem thu:
+ *   1. utils    : monotonic clock, session_token, seq wrap-around, 64-bit BE, sticky input 3 frame
+ *   2. net_tcp  : send_all/recv_all, fragmented read, coalesced frames, invalid magic/length, realloc
+ *   3. room     : validation ten phong, gioi han 20 phong, trung ten, join/leave/host promotion, ready -> GAME_START
+ *   4. map_mode : nap arena.txt & volcano.txt, spawn an toan, dung nham -2HP/30tick, Sudden Death 99s, x2 dmg
+ *   5. elo      : cong thuc Elo (K=32, floor 0, upset), rank tier, pack big-endian (+ SQLite neu co HAVE_SQLITE3)
+ *
+ * Chay tu thu muc server/:
+ *   make test
+ *   make test-asan
+ */
+
+#include <arpa/inet.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/socket.h>
+#include <unistd.h>
+
+#include "elo.h"
+#include "map_mode.h"
+#include "net_tcp.h"
+#include "protocol.h"
+#include "room.h"
+#include "utils.h"
+
+static int g_checks = 0;
+
+#define CHECK(cond)                                                          \
+    do {                                                                     \
+        g_checks++;                                                          \
+        if (!(cond)) {                                                       \
+            fprintf(stderr, "[FAIL] %s:%d: %s\n", __FILE__, __LINE__, #cond); \
+            exit(1);                                                         \
+        }                                                                    \
+    } while (0)
+
+/* ============================================================
+ * Suite 1: utils
+ * ============================================================ */
+static void test_utils(void) {
+    uint64_t t1, t2;
+    uint32_t tokens[32];
+    int i, j;
+    uint8_t buf8[8];
+    uint64_t sample64 = 0x0123456789ABCDEFULL;
+    char fixed[16];
+    sticky_input_t st;
+
+    t1 = util_now_ms();
+    t2 = util_now_ms();
+    CHECK(t1 > 0);
+    CHECK(t2 >= t1);
+
+    for (i = 0; i < 32; i++) {
+        tokens[i] = util_gen_session_token();
+        CHECK(tokens[i] != 0);
+        for (j = 0; j < i; j++) {
+            CHECK(tokens[i] != tokens[j]);
+        }
+    }
+
+    /* Sequence 16-bit wrap-around */
+    CHECK(util_seq_is_newer(10, 9) == 1);
+    CHECK(util_seq_is_newer(9, 10) == 0);
+    CHECK(util_seq_is_newer(10, 10) == 0);
+    CHECK(util_seq_is_newer(0, 65535) == 1);
+    CHECK(util_seq_is_newer(5, 65530) == 1);
+    CHECK(util_seq_is_newer(65535, 0) == 0);
+    CHECK(util_seq_is_newer(65530, 5) == 0);
+
+    /* 64-bit big-endian */
+    util_put64_be(buf8, sample64);
+    CHECK(buf8[0] == 0x01u && buf8[7] == 0xEFu);
+    CHECK(util_get64_be(buf8) == sample64);
+
+    /* Safe NUL-padded copy */
+    memset(fixed, 'X', sizeof(fixed));
+    util_copy_str(fixed, sizeof(fixed), "hello");
+    CHECK(strcmp(fixed, "hello") == 0);
+    CHECK(fixed[5] == '\0' && fixed[15] == '\0');
+    util_copy_str(fixed, sizeof(fixed), "0123456789abcdef_overflow");
+    CHECK(strlen(fixed) == 15);
+    CHECK(fixed[15] == '\0');
+
+    /* Sticky input latch 3 frame */
+    util_sticky_init(&st);
+    util_sticky_push(&st, BTN_ATTACK | BTN_SKILL_F);
+    CHECK(util_sticky_sample(&st, BTN_UP) == (BTN_UP | BTN_ATTACK | BTN_SKILL_F));
+    CHECK(util_sticky_sample(&st, 0) == (BTN_ATTACK | BTN_SKILL_F));
+    CHECK(util_sticky_sample(&st, BTN_LEFT) == (BTN_LEFT | BTN_ATTACK | BTN_SKILL_F));
+    CHECK(util_sticky_sample(&st, BTN_LEFT) == BTN_LEFT);
+    CHECK(util_sticky_sample(&st, 0) == 0);
+
+    printf("[PASS] utils\n");
+}
+
+/* ============================================================
+ * Suite 2: net_tcp (blocking + non-blocking buffer)
+ * ============================================================ */
+static void test_net_tcp(void) {
+    int fds[2];
+    tcp_header_t hdr;
+    uint8_t payload_in[8192];
+    uint8_t payload_out[8192];
+    tcp_conn_t conn;
+    tcp_io_result_t ior;
+    int rc;
+    size_t i;
+
+    /* 2a. Blocking send/recv frame: empty payload + 128B payload */
+    CHECK(socketpair(AF_UNIX, SOCK_STREAM, 0, fds) == 0);
+    CHECK(tcp_send_frame(fds[0], OP_TCP_PING, STATUS_OK, 7, NULL, 0) == 0);
+    rc = tcp_recv_frame(fds[1], &hdr, payload_out, sizeof(payload_out));
+    CHECK(rc == 1);
+    CHECK(hdr.magic == TCP_MAGIC);
+    CHECK(hdr.opcode == OP_TCP_PING);
+    CHECK(hdr.status == STATUS_OK);
+    CHECK(hdr.seq == 7);
+    CHECK(hdr.length == 0);
+
+    for (i = 0; i < 128; i++) {
+        payload_in[i] = (uint8_t)(i ^ 0x5Au);
+    }
+    CHECK(tcp_send_frame(fds[0], OP_TCP_CHAT_MSG, STATUS_OK, 8, payload_in, 128) == 0);
+    rc = tcp_recv_frame(fds[1], &hdr, payload_out, sizeof(payload_out));
+    CHECK(rc == 1);
+    CHECK(hdr.opcode == OP_TCP_CHAT_MSG);
+    CHECK(hdr.seq == 8);
+    CHECK(hdr.length == 128);
+    CHECK(memcmp(payload_in, payload_out, 128) == 0);
+    close(fds[0]);
+    close(fds[1]);
+
+    /* 2b. Non-blocking fragmented stream (1 byte at a time) */
+    CHECK(socketpair(AF_UNIX, SOCK_STREAM, 0, fds) == 0);
+    CHECK(net_set_nonblocking(fds[0]) == 0);
+    CHECK(net_set_nonblocking(fds[1]) == 0);
+    CHECK(tcp_conn_init(&conn, fds[1], 64) == 0);
+
+    {
+        uint8_t wire[TCP_HEADER_LEN + 5];
+        tcp_header_t raw_h;
+        raw_h.magic = TCP_MAGIC;
+        raw_h.opcode = OP_TCP_LOGIN_REQ;
+        raw_h.status = STATUS_OK;
+        raw_h.seq = 42;
+        raw_h.length = htonl(5);
+        memcpy(wire, &raw_h, TCP_HEADER_LEN);
+        memcpy(wire + TCP_HEADER_LEN, "ABCDE", 5);
+
+        for (i = 0; i < sizeof(wire); i++) {
+            CHECK(send(fds[0], &wire[i], 1, 0) == 1);
+            ior = tcp_conn_read(&conn);
+            CHECK(ior == TCP_IO_AGAIN);
+            rc = tcp_conn_pop_frame(&conn, &hdr, payload_out, sizeof(payload_out));
+            if (i + 1 < sizeof(wire)) {
+                CHECK(rc == 0);
+            } else {
+                CHECK(rc == 1);
+                CHECK(hdr.opcode == OP_TCP_LOGIN_REQ);
+                CHECK(hdr.seq == 42);
+                CHECK(hdr.length == 5);
+                CHECK(memcmp(payload_out, "ABCDE", 5) == 0);
+            }
+        }
+    }
+
+    /* 2c. Coalesced frames (3 frames in 1 write) + queue/flush + large 8192B realloc */
+    {
+        tcp_conn_t sender;
+        CHECK(tcp_conn_init(&sender, fds[0], 64) == 0);
+        for (i = 0; i < sizeof(payload_in); i++) {
+            payload_in[i] = (uint8_t)(i & 0xFFu);
+        }
+        CHECK(tcp_conn_queue_frame(&sender, OP_TCP_PING, STATUS_OK, 1, NULL, 0) == 0);
+        CHECK(tcp_conn_queue_frame(&sender, OP_TCP_PONG, STATUS_OK, 2, "OK", 2) == 0);
+        CHECK(tcp_conn_queue_frame(&sender, OP_TCP_ROOM_LIST_RESP, STATUS_OK, 3, payload_in, sizeof(payload_in)) == 0);
+        CHECK(tcp_conn_has_pending_write(&sender) == 1);
+        CHECK(tcp_conn_flush(&sender) == TCP_IO_OK);
+        CHECK(tcp_conn_has_pending_write(&sender) == 0);
+        tcp_conn_free(&sender);
+
+        ior = tcp_conn_read(&conn);
+        CHECK(ior == TCP_IO_AGAIN);
+
+        CHECK(tcp_conn_pop_frame(&conn, &hdr, payload_out, sizeof(payload_out)) == 1);
+        CHECK(hdr.opcode == OP_TCP_PING && hdr.seq == 1 && hdr.length == 0);
+
+        CHECK(tcp_conn_pop_frame(&conn, &hdr, payload_out, sizeof(payload_out)) == 1);
+        CHECK(hdr.opcode == OP_TCP_PONG && hdr.seq == 2 && hdr.length == 2);
+        CHECK(memcmp(payload_out, "OK", 2) == 0);
+
+        CHECK(tcp_conn_pop_frame(&conn, &hdr, payload_out, sizeof(payload_out)) == 1);
+        CHECK(hdr.opcode == OP_TCP_ROOM_LIST_RESP && hdr.seq == 3 && hdr.length == sizeof(payload_in));
+        CHECK(memcmp(payload_out, payload_in, sizeof(payload_in)) == 0);
+
+        CHECK(tcp_conn_pop_frame(&conn, &hdr, payload_out, sizeof(payload_out)) == 0);
+    }
+
+    /* 2d. Reject invalid magic */
+    {
+        uint8_t bad[TCP_HEADER_LEN];
+        memset(bad, 0, sizeof(bad));
+        bad[0] = 0x99u;
+        CHECK(send(fds[0], bad, sizeof(bad), 0) == (ssize_t)sizeof(bad));
+        CHECK(tcp_conn_read(&conn) == TCP_IO_PROTO_ERR);
+    }
+    tcp_conn_free(&conn);
+    close(fds[0]);
+    close(fds[1]);
+
+    /* 2e. Reject oversized length > MAX_TCP_PAYLOAD */
+    CHECK(socketpair(AF_UNIX, SOCK_STREAM, 0, fds) == 0);
+    CHECK(net_set_nonblocking(fds[1]) == 0);
+    CHECK(tcp_conn_init(&conn, fds[1], 64) == 0);
+    {
+        tcp_header_t raw_h;
+        raw_h.magic = TCP_MAGIC;
+        raw_h.opcode = OP_TCP_CHAT_MSG;
+        raw_h.status = STATUS_OK;
+        raw_h.seq = 1;
+        raw_h.length = htonl(MAX_TCP_PAYLOAD + 1u);
+        CHECK(send(fds[0], &raw_h, sizeof(raw_h), 0) == (ssize_t)sizeof(raw_h));
+        CHECK(tcp_conn_read(&conn) == TCP_IO_AGAIN);
+        CHECK(tcp_conn_pop_frame(&conn, &hdr, payload_out, sizeof(payload_out)) == -1);
+    }
+    tcp_conn_free(&conn);
+    close(fds[0]);
+    close(fds[1]);
+
+    printf("[PASS] net_tcp\n");
+}
+
+/* ============================================================
+ * Suite 3: room
+ * ============================================================ */
+static room_player_t make_player(uint32_t id, int32_t elo, const char *name) {
+    room_player_t p;
+    memset(&p, 0, sizeof(p));
+    p.user_id = id;
+    p.elo = elo;
+    util_copy_str(p.username, sizeof(p.username), name);
+    return p;
+}
+
+static tcp_room_create_req_t make_room_req(const char *name, uint8_t map_id, uint8_t mode) {
+    tcp_room_create_req_t req;
+    memset(&req, 0, sizeof(req));
+    util_copy_str(req.room_name, sizeof(req.room_name), name);
+    req.map_id = map_id;
+    req.mode_flags = mode;
+    return req;
+}
+
+static void test_room(void) {
+    room_manager_t mgr;
+    room_player_t p1 = make_player(1, 1000, "alice");
+    room_player_t p2 = make_player(2, 1050, "bob");
+    room_player_t p3 = make_player(3, 1100, "carol");
+    tcp_room_create_req_t req;
+    uint32_t room_id = 0, out_rid = 0, rem_uid = 0;
+    int destroyed = 0, started = 0;
+    tcp_game_start_t gs1, gs2;
+    tcp_room_update_t upd;
+    uint8_t list_buf[2 + MAX_ROOMS * sizeof(tcp_room_info_t)];
+    size_t list_len, i;
+    uint16_t count_net;
+
+    room_mgr_init(&mgr);
+
+    /* Name validation */
+    CHECK(room_validate_name("", MAX_ROOM_NAME_LEN) == STATUS_ERR_INVALID);
+    CHECK(room_validate_name("ab", MAX_ROOM_NAME_LEN) == STATUS_ERR_INVALID);
+    CHECK(room_validate_name("   ", MAX_ROOM_NAME_LEN) == STATUS_ERR_INVALID);
+    CHECK(room_validate_name("bad\nname", MAX_ROOM_NAME_LEN) == STATUS_ERR_INVALID);
+    CHECK(room_validate_name("Room 1", MAX_ROOM_NAME_LEN) == STATUS_OK);
+
+    /* Invalid map / mode */
+    req = make_room_req("InvalidMap", 9, MODE_STANDARD);
+    CHECK(room_create(&mgr, &p1, &req, &room_id) == STATUS_ERR_INVALID);
+    req = make_room_req("InvalidMode", MAP_ARENA_CLASSIC, 0x80u);
+    CHECK(room_create(&mgr, &p1, &req, &room_id) == STATUS_ERR_INVALID);
+
+    /* Fill MAX_ROOMS (20) */
+    for (i = 0; i < MAX_ROOMS; i++) {
+        char rname[MAX_ROOM_NAME_LEN];
+        room_player_t host = make_player((uint32_t)(100 + i), 1000, "host");
+        snprintf(rname, sizeof(rname), "Arena_%02u", (unsigned)i);
+        req = make_room_req(rname, (i % 2 == 0) ? MAP_ARENA_CLASSIC : MAP_VOLCANO_LAVA,
+                            (i % 2 == 0) ? MODE_STANDARD : (MODE_SUDDEN_DEATH | MODE_DOUBLE_DAMAGE));
+        CHECK(room_create(&mgr, &host, &req, &room_id) == STATUS_OK);
+    }
+    CHECK(room_active_count(&mgr) == MAX_ROOMS);
+
+    /* Duplicate name rejected before or after full check */
+    req = make_room_req("Arena_00", MAP_ARENA_CLASSIC, MODE_STANDARD);
+    CHECK(room_create(&mgr, &p1, &req, &room_id) == STATUS_ERR_EXISTS);
+
+    /* 21st room rejected */
+    req = make_room_req("Arena_Overflow", MAP_ARENA_CLASSIC, MODE_STANDARD);
+    CHECK(room_create(&mgr, &p1, &req, &room_id) == STATUS_ERR_ROOM_FULL);
+
+    /* Serialize list */
+    list_len = room_serialize_list(&mgr, list_buf, sizeof(list_buf));
+    CHECK(list_len == 2 + MAX_ROOMS * sizeof(tcp_room_info_t));
+    memcpy(&count_net, list_buf, sizeof(count_net));
+    CHECK(ntohs(count_net) == MAX_ROOMS);
+
+    /* Free 1 slot and test full lifecycle */
+    CHECK(room_leave(&mgr, 100, &out_rid, &destroyed, &rem_uid) == STATUS_OK);
+    CHECK(destroyed == 1 && rem_uid == 0);
+    CHECK(room_active_count(&mgr) == MAX_ROOMS - 1);
+
+    req = make_room_req("Final_Duel", MAP_VOLCANO_LAVA, MODE_SUDDEN_DEATH);
+    CHECK(room_create(&mgr, &p1, &req, &room_id) == STATUS_OK);
+    CHECK(room_create(&mgr, &p1, &req, &room_id) == STATUS_ERR_BAD_STATE);
+
+    /* Join, reject 3rd player, update packet */
+    CHECK(room_join(&mgr, room_id, &p2) == STATUS_OK);
+    CHECK(room_join(&mgr, room_id, &p3) == STATUS_ERR_ROOM_FULL);
+    CHECK(room_join(&mgr, room_id, &p2) == STATUS_ERR_BAD_STATE);
+    CHECK(room_build_update(&mgr, room_id, &upd) == STATUS_OK);
+    CHECK(ntohl(upd.room_id) == room_id);
+    CHECK(ntohl(upd.p1_user_id) == 1 && ntohl(upd.p2_user_id) == 2);
+    CHECK(upd.map_id == MAP_VOLCANO_LAVA && upd.mode_flags == MODE_SUDDEN_DEATH);
+
+    /* Host leaves -> P2 promoted to Host */
+    CHECK(room_leave(&mgr, p1.user_id, &out_rid, &destroyed, &rem_uid) == STATUS_OK);
+    CHECK(out_rid == room_id && destroyed == 0 && rem_uid == p2.user_id);
+    CHECK(room_find_by_id(&mgr, room_id)->p1.user_id == p2.user_id);
+    CHECK(room_find_by_id(&mgr, room_id)->status == ROOM_WAITING);
+
+    /* Rejoin & Ready -> GAME_START */
+    CHECK(room_join(&mgr, room_id, &p3) == STATUS_OK);
+    CHECK(room_set_ready(&mgr, p2.user_id, 1, 5501, &started, &gs1, &gs2) == STATUS_OK);
+    CHECK(started == 0);
+    CHECK(room_set_ready(&mgr, p3.user_id, 1, 5501, &started, &gs1, &gs2) == STATUS_OK);
+    CHECK(started == 1);
+    CHECK(room_find_by_id(&mgr, room_id)->status == ROOM_IN_BATTLE);
+    CHECK(gs1.session_token != 0 && gs1.session_token == gs2.session_token);
+    CHECK(ntohl(gs1.room_id) == room_id && ntohl(gs2.room_id) == room_id);
+    CHECK(ntohs(gs1.udp_port) == 5501 && ntohs(gs2.udp_port) == 5501);
+    CHECK(gs1.your_slot == 0 && gs2.your_slot == 1);
+    CHECK(gs1.countdown_sec == 3 && gs2.countdown_sec == 3);
+    CHECK(room_find_by_token(&mgr, ntohl(gs1.session_token)) != NULL);
+
+    /* End battle resets room to ROOM_FULL */
+    CHECK(room_end_battle(&mgr, room_id) == STATUS_OK);
+    CHECK(room_find_by_id(&mgr, room_id)->status == ROOM_FULL);
+    CHECK(room_find_by_id(&mgr, room_id)->session_token == 0);
+
+    printf("[PASS] room\n");
+}
+
+/* ============================================================
+ * Suite 4: map_mode
+ * ============================================================ */
+static void test_map_mode(void) {
+    arena_map_t m_file, m_builtin;
+    int r, c, found_lava = 0, lava_col = -1, lava_row = -1;
+    lava_burn_state_t burn;
+    uint8_t hp = FIGHTER_MAX_HP;
+    uint8_t flags = FSTATE_ALIVE;
+    int tick, dmg;
+
+    CHECK(map_load_file(&m_file, MAP_ARENA_CLASSIC, "../client/res/maps/arena.txt") == 0);
+    map_load_builtin(&m_builtin, MAP_ARENA_CLASSIC);
+    CHECK(memcmp(m_file.tiles, m_builtin.tiles, sizeof(m_file.tiles)) == 0);
+
+    CHECK(map_load_file(&m_file, MAP_VOLCANO_LAVA, "../client/res/maps/volcano.txt") == 0);
+    map_load_builtin(&m_builtin, MAP_VOLCANO_LAVA);
+    CHECK(memcmp(m_file.tiles, m_builtin.tiles, sizeof(m_file.tiles)) == 0);
+
+    /* Spawn zones safe */
+    CHECK(map_is_solid_tile(&m_file, P1_SPAWN_COL, P1_SPAWN_ROW) == 0);
+    CHECK(map_is_lava_tile(&m_file, P1_SPAWN_COL, P1_SPAWN_ROW) == 0);
+    CHECK(map_is_solid_tile(&m_file, P2_SPAWN_COL, P2_SPAWN_ROW) == 0);
+    CHECK(map_is_lava_tile(&m_file, P2_SPAWN_COL, P2_SPAWN_ROW) == 0);
+
+    /* Outer border solid */
+    CHECK(map_is_solid_tile(&m_file, 0, 0) == 1);
+    CHECK(map_is_solid_tile(&m_file, ARENA_COLS - 1, ARENA_ROWS - 1) == 1);
+    CHECK(map_is_solid_tile(&m_file, -1, 5) == 1);
+
+    /* Find a lava tile and ensure walkable */
+    for (r = 0; r < ARENA_ROWS; r++) {
+        for (c = 0; c < ARENA_COLS; c++) {
+            if (map_is_lava_tile(&m_file, c, r)) {
+                CHECK(map_is_solid_tile(&m_file, c, r) == 0);
+                found_lava++;
+                if (lava_col < 0) {
+                    lava_col = c;
+                    lava_row = r;
+                }
+            }
+        }
+    }
+    CHECK(found_lava > 0);
+
+    /* Double damage scaling */
+    CHECK(mode_scale_damage(SWORD_DAMAGE, MODE_STANDARD) == 4);
+    CHECK(mode_scale_damage(SWORD_DAMAGE, MODE_DOUBLE_DAMAGE) == 8);
+    CHECK(mode_scale_damage(FIREBALL_DAMAGE, MODE_DOUBLE_DAMAGE) == 12);
+    CHECK(mode_scale_damage(PLASMA_DAMAGE, MODE_DOUBLE_DAMAGE) == 24);
+
+    /* Lava burn DoT: -2 HP every 30 ticks */
+    burn.ticks_on_lava = 0;
+    for (tick = 1; tick <= 29; tick++) {
+        dmg = mode_tick_lava(&m_file, lava_col * TILE_SIZE, lava_row * TILE_SIZE, &hp, &flags, &burn);
+        CHECK(dmg == 0);
+        CHECK((flags & FSTATE_BURNING) != 0);
+        CHECK(hp == FIGHTER_MAX_HP);
+    }
+    dmg = mode_tick_lava(&m_file, lava_col * TILE_SIZE, lava_row * TILE_SIZE, &hp, &flags, &burn);
+    CHECK(dmg == LAVA_BURN_DAMAGE);
+    CHECK(hp == FIGHTER_MAX_HP - LAVA_BURN_DAMAGE);
+
+    for (tick = 1; tick <= 30; tick++) {
+        dmg = mode_tick_lava(&m_file, lava_col * TILE_SIZE, lava_row * TILE_SIZE, &hp, &flags, &burn);
+    }
+    CHECK(dmg == LAVA_BURN_DAMAGE);
+    CHECK(hp == FIGHTER_MAX_HP - 2 * LAVA_BURN_DAMAGE);
+
+    /* Leave lava clears FSTATE_BURNING & resets counter */
+    dmg = mode_tick_lava(&m_file, P1_SPAWN_COL * TILE_SIZE, P1_SPAWN_ROW * TILE_SIZE, &hp, &flags, &burn);
+    CHECK(dmg == 0);
+    CHECK((flags & FSTATE_BURNING) == 0);
+    CHECK(burn.ticks_on_lava == 0);
+
+    /* Clamp HP at 0 */
+    hp = 1;
+    burn.ticks_on_lava = LAVA_BURN_INTERVAL - 1;
+    dmg = mode_tick_lava(&m_file, lava_col * TILE_SIZE, lava_row * TILE_SIZE, &hp, &flags, &burn);
+    CHECK(dmg == 1 && hp == 0);
+
+    /* Sudden Death 99s */
+    CHECK(mode_remaining_sec(0, MODE_STANDARD) == 0);
+    CHECK(mode_remaining_sec(0, MODE_SUDDEN_DEATH) == SUDDEN_DEATH_SEC);
+    CHECK(mode_remaining_sec(TICK_RATE_HZ * 10u, MODE_SUDDEN_DEATH) == SUDDEN_DEATH_SEC - 10u);
+    CHECK(mode_remaining_sec(TICK_RATE_HZ * 120u, MODE_SUDDEN_DEATH) == 0);
+
+    CHECK(mode_check_sudden_death(TICK_RATE_HZ * 100u, MODE_STANDARD, 80, 10) == SD_ONGOING);
+    CHECK(mode_check_sudden_death(TICK_RATE_HZ * 99u - 1u, MODE_SUDDEN_DEATH, 80, 10) == SD_ONGOING);
+    CHECK(mode_check_sudden_death(TICK_RATE_HZ * 99u, MODE_SUDDEN_DEATH, 50, 30) == SD_P1_WIN);
+    CHECK(mode_check_sudden_death(TICK_RATE_HZ * 99u, MODE_SUDDEN_DEATH, 20, 45) == SD_P2_WIN);
+    CHECK(mode_check_sudden_death(TICK_RATE_HZ * 99u, MODE_SUDDEN_DEATH, 40, 40) == SD_DRAW);
+
+    printf("[PASS] map_mode\n");
+}
+
+/* ============================================================
+ * Suite 5: elo (+ optional SQLite3)
+ * ============================================================ */
+static void test_elo(void) {
+    int n1, n2, d1, d2;
+    tcp_elo_update_t net_upd;
+
+    /* Equal rating 1000 vs 1000 */
+    elo_calculate(1000, 1000, 1.0, &n1, &n2, &d1, &d2);
+    CHECK(n1 == 1016 && n2 == 984 && d1 == 16 && d2 == -16);
+
+    elo_calculate(1000, 1000, 0.5, &n1, &n2, &d1, &d2);
+    CHECK(n1 == 1000 && n2 == 1000 && d1 == 0 && d2 == 0);
+
+    elo_calculate(1000, 1000, 0.0, &n1, &n2, &d1, &d2);
+    CHECK(n1 == 984 && n2 == 1016 && d1 == -16 && d2 == 16);
+
+    /* Upset: 1000 beats 1400 -> +29 / -29 */
+    elo_calculate(1000, 1400, 1.0, &n1, &n2, &d1, &d2);
+    CHECK(d1 == 29 && d2 == -29 && n1 == 1029 && n2 == 1371);
+
+    /* Floor 0 */
+    elo_calculate(5, 1000, 0.0, &n1, &n2, &d1, &d2);
+    CHECK(n1 >= 0 && n1 <= 5);
+    elo_calculate(5, 5, 0.0, &n1, &n2, &d1, &d2);
+    CHECK(n1 == 0 && d1 == -5);
+
+    /* Tier names */
+    CHECK(strcmp(elo_rank_tier(850), "Bronze") == 0);
+    CHECK(strcmp(elo_rank_tier(1000), "Silver") == 0);
+    CHECK(strcmp(elo_rank_tier(1200), "Gold") == 0);
+    CHECK(strcmp(elo_rank_tier(1400), "Platinum") == 0);
+    CHECK(strcmp(elo_rank_tier(1600), "Diamond") == 0);
+
+    /* Pack big-endian */
+    elo_pack_update(1000, 984, -16, &net_upd);
+    CHECK((int32_t)ntohl((uint32_t)net_upd.old_elo) == 1000);
+    CHECK((int32_t)ntohl((uint32_t)net_upd.new_elo) == 984);
+    CHECK((int32_t)ntohl((uint32_t)net_upd.delta) == -16);
+
+#ifdef HAVE_SQLITE3
+    {
+        const char *db_path = "/tmp/test_thltm_elo.db";
+        sqlite3 *db = NULL;
+        elo_match_record_t rec;
+        tcp_elo_update_t u1, u2;
+        tcp_leaderboard_entry_t lb[10];
+        size_t lb_count = 0;
+
+        remove(db_path);
+        CHECK(sqlite3_open(db_path, &db) == SQLITE_OK);
+        CHECK(elo_db_exec_schema(db, "data/schema.sql") == 0);
+        CHECK(sqlite3_exec(db,
+            "INSERT INTO users (username, password_hash) VALUES ('alice', 'hash1');"
+            "INSERT INTO users (username, password_hash) VALUES ('bob', 'hash2');",
+            NULL, NULL, NULL) == SQLITE_OK);
+
+        memset(&rec, 0, sizeof(rec));
+        rec.p1_id = 1;
+        rec.p2_id = 2;
+        rec.winner_id = 1;
+        rec.p1_hp = 52;
+        rec.p2_hp = 0;
+        rec.map_id = MAP_VOLCANO_LAVA;
+        rec.mode_flags = MODE_SUDDEN_DEATH;
+        rec.end_reason = END_REASON_KO;
+        CHECK(elo_db_record_match(db, &rec, &u1, &u2) == 0);
+        CHECK(u1.new_elo == 1016 && u2.new_elo == 984);
+
+        CHECK(elo_db_get_leaderboard(db, lb, 10, &lb_count) == 0);
+        CHECK(lb_count == 2);
+        CHECK(strcmp(lb[0].username, "alice") == 0);
+        CHECK((int32_t)ntohl((uint32_t)lb[0].elo) == 1016);
+        CHECK(ntohl(lb[0].wins) == 1);
+        CHECK(strcmp(lb[1].username, "bob") == 0);
+        CHECK(ntohl(lb[1].losses) == 1);
+
+        sqlite3_close(db);
+        remove(db_path);
+        printf("[PASS] elo (with SQLite3)\n");
+    }
+#else
+    printf("[PASS] elo (math only; install libsqlite3-dev to enable SQLite3 test)\n");
+#endif
+}
+
+int main(void) {
+    net_ignore_sigpipe();
+    test_utils();
+    test_net_tcp();
+    test_room();
+    test_map_mode();
+    test_elo();
+    printf("ALL TESTS PASSED (%d checks)\n", g_checks);
+    return 0;
+}

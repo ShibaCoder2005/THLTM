@@ -2,7 +2,26 @@
 
 Thư mục chứa các kịch bản kiểm thử cho **BKPvP Arena (THLTM - Nhóm 2)**:
 
-1. **`test_unit_server.c` (dự kiến):** kiểm thử đóng/mở khung TCP (`send_all`/`recv_all`), kiểm tra `magic`/`length`, xác thực SHA-256, công thức Elo và quản lý phòng (tối đa 20 phòng, chống trùng tên).
-2. **`test_stress_rooms.sh` (dự kiến):** mở đồng thời nhiều kết nối TCP/UDP giả lập tạo và vào đủ 20 phòng, xác minh server không rò rỉ socket/memory và từ chối phòng thứ 21 đúng mã lỗi `STATUS_ERR_ROOM_FULL`.
-3. **`test_ping_jitter.py` (dự kiến — STT 15):** gửi liên tục `OP_UDP_PING` và `OP_TCP_PING`, đo phân vị độ trễ RTT (**avg, P95, P99**) trong điều kiện bình thường và có jitter/mất gói giả lập (ví dụ `tc netem` trên Linux).
-4. **Kiểm tra AddressSanitizer (STT 16):** chạy `make -C server asan` và thực hiện toàn bộ luồng đăng ký → tạo phòng → đấu → ngắt kết nối đột ngột (`kill -9`) để xác nhận **0 memory leak / 0 undefined behavior**.
+1. **`test_unit_server.c` (đã triển khai):** kiểm thử độc lập các module `utils`, `net_tcp` (fragmented/coalesced stream, sai `magic`/quá `MAX_TCP_PAYLOAD`, `realloc`), `room` (tối đa 20 phòng, chống trùng tên, chuyển quyền Host, Ready → `GAME_START`), `map_mode` (nạp `arena.txt`/`volcano.txt`, dung nham `-2 HP / 30 tick`, Sudden Death `99s`, x2 sát thương), và `elo` (công thức `K=32`, floor `0`, rank tier; tự động test thêm SQLite3 khi có `libsqlite3-dev`).
+2. **`test_ping_jitter.py` (đã triển khai — STT 15):** gửi liên tục `OP_UDP_PING (0x46)` và đo phân vị độ trễ RTT (**Min / Avg / P50 / P95 / P99 / Max / Jitter / Loss%**) theo đúng `protocol.h`.
+3. **Kiểm tra AddressSanitizer (STT 16):** biên dịch với `-fsanitize=address,undefined` và `ASAN_OPTIONS=detect_leaks=1:halt_on_error=1` để xác nhận **0 memory leak / 0 undefined behavior**.
+4. **`test_stress_rooms.sh` (dự kiến — sau khi tích hợp `main.c`):** mở đồng thời nhiều kết nối TCP/UDP tạo đủ 20 phòng và từ chối phòng thứ 21.
+
+## Lệnh chạy nhanh (trên Linux / WSL)
+
+```bash
+# Kiểm tra struct size & chuẩn C99 của protocol.h
+make -C server check-proto
+
+# Chạy bộ unit test C
+make -C server test
+
+# Chạy bộ unit test dưới AddressSanitizer + UBSan (kiểm tra rò rỉ bộ nhớ)
+make -C server test-asan
+
+# Tự kiểm tra công cụ đo RTT P95/P99 với mock responder cục bộ
+python3 tests/test_ping_jitter.py --self-test --count 50 --interval-ms 2 --sim-delay-ms 4 --sim-jitter-ms 2
+
+# Đo trực tiếp với server thật khi đã chạy cổng UDP 5501
+python3 tests/test_ping_jitter.py --host 127.0.0.1 --port 5501 --token <SESSION_TOKEN> --count 100
+```
