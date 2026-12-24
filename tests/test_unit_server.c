@@ -486,6 +486,9 @@ static void test_elo(void) {
     CHECK(strcmp(elo_rank_tier(1200), "Gold") == 0);
     CHECK(strcmp(elo_rank_tier(1400), "Platinum") == 0);
     CHECK(strcmp(elo_rank_tier(1600), "Diamond") == 0);
+    CHECK(strcmp(elo_rank_tier(1699), "Diamond") == 0);
+    CHECK(strcmp(elo_rank_tier(1700), "Master") == 0);
+    CHECK(sizeof(tcp_chat_msg_t) == 290u);
 
     /* Pack big-endian */
     elo_pack_update(1000, 984, -16, &net_upd);

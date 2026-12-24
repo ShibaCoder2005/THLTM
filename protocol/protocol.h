@@ -41,7 +41,16 @@
 #define PASSWORD_HASH_BUF       65u    /* Them 1 byte '\0' de tien thao tac C string */
 #define MAX_ROOM_NAME_LEN       32u    /* Ten phong hop le: 3..31 byte UTF-8 */
 #define MIN_ROOM_NAME_CHARS     3u
+#define ROOM_READY_PAYLOAD_LEN  1u     /* OP_TCP_ROOM_READY_REQ: 1 byte (0=Huy, 1=Ready) */
 #define MAX_CHAT_MSG_LEN        256u
+#define LOBBY_CHAT_HISTORY_MAX  30u    /* Ring Buffer RAM luu toi da 30 tin chat Lobby */
+
+/* Ma bieu cam nhanh trong tran (OP_UDP_EMOTE / fighter_state_t.emote_id) */
+#define EMOTE_NONE              0u
+#define EMOTE_YAY               1u     /* "(YAY!)" */
+#define EMOTE_AW                2u     /* "(AW...)" */
+#define EMOTE_THANKS            3u     /* "(THANKS~)" */
+#define EMOTE_HAHAHA            4u     /* "(HAHAHA)" */
 
 #define MAX_ONLINE_USERS        64u
 #define MAX_ROOMS               20u
@@ -396,6 +405,7 @@ PROTO_STATIC_ASSERT(sizeof(tcp_game_start_t) == 16,    tcp_game_start_16);
 PROTO_STATIC_ASSERT(sizeof(tcp_game_over_t) == 8,      tcp_game_over_8);
 PROTO_STATIC_ASSERT(sizeof(tcp_elo_update_t) == 12,    tcp_elo_update_12);
 PROTO_STATIC_ASSERT(sizeof(tcp_leaderboard_entry_t) == 48, tcp_lb_entry_48);
+PROTO_STATIC_ASSERT(sizeof(tcp_chat_msg_t) == 290,     tcp_chat_msg_290);
 PROTO_STATIC_ASSERT(sizeof(player_input_pkt_t) == 8,   input_pkt_8);
 PROTO_STATIC_ASSERT(sizeof(fighter_state_t) == 12,     fighter_state_12);
 PROTO_STATIC_ASSERT(sizeof(projectile_state_t) == 8,   proj_state_8);
