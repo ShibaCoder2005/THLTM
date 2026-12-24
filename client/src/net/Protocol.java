@@ -1,0 +1,231 @@
+package net;
+
+/**
+ * Protocol - Single Source of Truth phia Java Client, doi chieu 1-1 voi protocol/protocol.h.
+ * Moi so nguyen nhieu byte tren day truyen (wire) deu dung BIG-ENDIAN.
+ */
+public final class Protocol {
+    private Protocol() {
+    }
+
+    public static final int TCP_PORT_DEFAULT = 5500;
+    public static final int UDP_PORT_DEFAULT = 5501;
+
+    public static final int TCP_MAGIC = 0xAA;
+    public static final int UDP_MAGIC = 0x55;
+
+    public static final int TCP_HEADER_LEN = 8;
+    public static final int UDP_HEADER_LEN = 8;
+
+    public static final int MAX_TCP_PAYLOAD = 65536;
+    public static final int MAX_UDP_PACKET = 512;
+
+    public static final int MAX_USERNAME_LEN = 32;
+    public static final int MIN_USERNAME_CHARS = 3;
+    public static final int MAX_USERNAME_CHARS = 20;
+    public static final int PASSWORD_HASH_LEN = 64;
+    public static final int MAX_ROOM_NAME_LEN = 32;
+    public static final int MIN_ROOM_NAME_CHARS = 3;
+    public static final int ROOM_READY_PAYLOAD_LEN = 1;
+    public static final int MAX_CHAT_MSG_LEN = 256;
+    public static final int CHAT_MSG_WIRE_LEN = 290;
+    public static final int LOBBY_CHAT_HISTORY_MAX = 30;
+
+    public static final int MAX_ROOMS = 20;
+    public static final int MAX_PROJECTILES = 4;
+    public static final int STICKY_LATCH_FRAMES = 3;
+    public static final int HEARTBEAT_INTERVAL_MS = 500;
+    public static final int PING_INTERVAL_MS = 1000;
+
+    /* Gameplay constants */
+    public static final int ARENA_COLS = 20;
+    public static final int ARENA_ROWS = 12;
+    public static final int TILE_SIZE = 64;
+    public static final int FIGHTER_MAX_HP = 80;
+    public static final int MAP_ARENA_CLASSIC = 0;
+    public static final int MAP_VOLCANO_LAVA = 1;
+    public static final int TILE_LAVA_ID = 4;
+
+    public static final int MODE_STANDARD = 0x00;
+    public static final int MODE_SUDDEN_DEATH = 0x01;
+    public static final int MODE_DOUBLE_DAMAGE = 0x02;
+    public static final int SUDDEN_DEATH_SEC = 99;
+
+    /* Directions */
+    public static final int DIR_UP = 0;
+    public static final int DIR_DOWN = 1;
+    public static final int DIR_LEFT = 2;
+    public static final int DIR_RIGHT = 3;
+
+    /* Buttons bitmask */
+    public static final int BTN_UP = 1 << 0;
+    public static final int BTN_DOWN = 1 << 1;
+    public static final int BTN_LEFT = 1 << 2;
+    public static final int BTN_RIGHT = 1 << 3;
+    public static final int BTN_ATTACK = 1 << 4;
+    public static final int BTN_SKILL_F = 1 << 5;
+    public static final int BTN_SKILL_I = 1 << 6;
+    public static final int BTN_BLOCK = 1 << 7;
+
+    /* Fighter state flags */
+    public static final int FSTATE_ALIVE = 1 << 0;
+    public static final int FSTATE_ATTACKING = 1 << 1;
+    public static final int FSTATE_BLOCKING = 1 << 2;
+    public static final int FSTATE_DYING = 1 << 3;
+    public static final int FSTATE_BURNING = 1 << 4;
+
+    /* Projectile types */
+    public static final int PROJ_NONE = 0;
+    public static final int PROJ_FIREBALL = 1;
+    public static final int PROJ_PLASMA = 2;
+
+    /* Room status */
+    public static final int ROOM_WAITING = 0;
+    public static final int ROOM_FULL = 1;
+    public static final int ROOM_IN_BATTLE = 2;
+
+    /* End reasons */
+    public static final int END_REASON_KO = 0;
+    public static final int END_REASON_TIMEOUT = 1;
+    public static final int END_REASON_SURRENDER = 2;
+    public static final int END_REASON_DISCONNECT = 3;
+
+    /* Emotes */
+    public static final int EMOTE_NONE = 0;
+    public static final int EMOTE_YAY = 1;
+    public static final int EMOTE_AW = 2;
+    public static final int EMOTE_THANKS = 3;
+    public static final int EMOTE_HAHAHA = 4;
+
+    /* Status codes */
+    public static final int STATUS_OK = 0;
+    public static final int STATUS_ERR_INVALID = 1;
+    public static final int STATUS_ERR_EXISTS = 2;
+    public static final int STATUS_ERR_AUTH = 3;
+    public static final int STATUS_ERR_ALREADY_ON = 4;
+    public static final int STATUS_ERR_UNAUTHORIZED = 5;
+    public static final int STATUS_ERR_ROOM_FULL = 6;
+    public static final int STATUS_ERR_NOT_FOUND = 7;
+    public static final int STATUS_ERR_BAD_STATE = 8;
+    public static final int STATUS_ERR_INTERNAL = 9;
+
+    /* TCP opcodes */
+    public static final int OP_TCP_REGISTER_REQ = 0x01;
+    public static final int OP_TCP_REGISTER_RESP = 0x02;
+    public static final int OP_TCP_LOGIN_REQ = 0x03;
+    public static final int OP_TCP_LOGIN_RESP = 0x04;
+    public static final int OP_TCP_LOGOUT_REQ = 0x05;
+    public static final int OP_TCP_LOGOUT_RESP = 0x06;
+    public static final int OP_TCP_PING = 0x0E;
+    public static final int OP_TCP_PONG = 0x0F;
+
+    public static final int OP_TCP_ROOM_LIST_REQ = 0x10;
+    public static final int OP_TCP_ROOM_LIST_RESP = 0x11;
+    public static final int OP_TCP_ROOM_CREATE_REQ = 0x12;
+    public static final int OP_TCP_ROOM_CREATE_RESP = 0x13;
+    public static final int OP_TCP_ROOM_JOIN_REQ = 0x14;
+    public static final int OP_TCP_ROOM_JOIN_RESP = 0x15;
+    public static final int OP_TCP_ROOM_LEAVE_REQ = 0x16;
+    public static final int OP_TCP_ROOM_UPDATE = 0x17;
+    public static final int OP_TCP_ROOM_READY_REQ = 0x18;
+    public static final int OP_TCP_GAME_START = 0x19;
+
+    public static final int OP_TCP_SURRENDER_REQ = 0x30;
+    public static final int OP_TCP_GAME_OVER = 0x31;
+    public static final int OP_TCP_ELO_UPDATE = 0x32;
+    public static final int OP_TCP_LEADERBOARD_REQ = 0x33;
+    public static final int OP_TCP_LEADERBOARD_RESP = 0x34;
+    public static final int OP_TCP_CHAT_MSG = 0x35;
+
+    /* UDP opcodes */
+    public static final int OP_UDP_HANDSHAKE = 0x40;
+    public static final int OP_UDP_HANDSHAKE_ACK = 0x41;
+    public static final int OP_UDP_INPUT = 0x42;
+    public static final int OP_UDP_SNAPSHOT = 0x43;
+    public static final int OP_UDP_HEARTBEAT = 0x44;
+    public static final int OP_UDP_EMOTE = 0x45;
+    public static final int OP_UDP_PING = 0x46;
+    public static final int OP_UDP_PONG = 0x47;
+
+    public static String directionToString(int dir) {
+        return switch (dir) {
+            case DIR_UP -> "up";
+            case DIR_DOWN -> "down";
+            case DIR_LEFT -> "left";
+            case DIR_RIGHT -> "right";
+            default -> "down";
+        };
+    }
+
+    public static String rankTier(int elo) {
+        if (elo < 900) {
+            return "Bronze";
+        }
+        if (elo < 1100) {
+            return "Silver";
+        }
+        if (elo < 1300) {
+            return "Gold";
+        }
+        if (elo < 1500) {
+            return "Platinum";
+        }
+        if (elo < 1700) {
+            return "Diamond";
+        }
+        return "Master";
+    }
+
+    public static String emoteText(int emoteId) {
+        return switch (emoteId) {
+            case EMOTE_YAY -> "(YAY!)";
+            case EMOTE_AW -> "(AW...)";
+            case EMOTE_THANKS -> "(THANKS~)";
+            case EMOTE_HAHAHA -> "(HAHAHA)";
+            default -> "";
+        };
+    }
+
+    public static String statusMessage(int status) {
+        return switch (status) {
+            case STATUS_OK -> "Thanh cong";
+            case STATUS_ERR_INVALID -> "Du lieu khong hop le";
+            case STATUS_ERR_EXISTS -> "Ten da ton tai";
+            case STATUS_ERR_AUTH -> "Sai ten dang nhap hoac mat khau";
+            case STATUS_ERR_ALREADY_ON -> "Tai khoan dang dang nhap o noi khac";
+            case STATUS_ERR_UNAUTHORIZED -> "Chua dang nhap";
+            case STATUS_ERR_ROOM_FULL -> "Phong da day hoac server du 20 phong";
+            case STATUS_ERR_NOT_FOUND -> "Khong tim thay phong / tai khoan";
+            case STATUS_ERR_BAD_STATE -> "Thao tac khong hop le o trang thai hien tai";
+            default -> "Loi noi bo server";
+        };
+    }
+
+    public static String endReasonText(int reason) {
+        return switch (reason) {
+            case END_REASON_KO -> "K.O.";
+            case END_REASON_TIMEOUT -> "Het gio (Sudden Death)";
+            case END_REASON_SURRENDER -> "Dau hang";
+            case END_REASON_DISCONNECT -> "Doi thu mat ket noi";
+            default -> "Ket thuc";
+        };
+    }
+
+    public static String modeSummary(int modeFlags) {
+        StringBuilder sb = new StringBuilder();
+        if ((modeFlags & MODE_SUDDEN_DEATH) != 0) {
+            sb.append("Sudden Death 99s");
+        }
+        if ((modeFlags & MODE_DOUBLE_DAMAGE) != 0) {
+            if (!sb.isEmpty()) {
+                sb.append(" + ");
+            }
+            sb.append("x2 Damage");
+        }
+        return sb.isEmpty() ? "Standard" : sb.toString();
+    }
+
+    public static String mapName(int mapId) {
+        return mapId == MAP_VOLCANO_LAVA ? "Volcano Lava" : "Classic Arena";
+    }
+}

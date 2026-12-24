@@ -1,0 +1,186 @@
+package net;
+
+import java.io.IOException;
+import java.net.DatagramPacket;
+import java.net.DatagramSocket;
+import java.net.InetAddress;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Consumer;
+
+import net.PacketModels.WorldSnapshot;
+
+/**
+ * UdpClient - Kenh UDP 60Hz (port 5501):
+ *   - Handshake kem session_token
+ *   - Loc goi OP_UDP_SNAPSHOT tre bang (short)(seq - lastSeq) <= 0
+ *   - Sticky input latch 3 frame cho phim chem/skill
+ *   - Heartbeat 500ms & RTT Ping/Pong 1000ms
+ */
+public class UdpClient {
+    private final DatagramSocket socket;
+    private final InetAddress serverAddr;
+    private final int serverPort;
+    private final int sessionToken;
+    private final int mySlot;
+    private final Consumer<WorldSnapshot> onSnapshot;
+
+    private final AtomicBoolean running = new AtomicBoolean(true);
+    private final AtomicBoolean handshakeAcked = new AtomicBoolean(false);
+    private final AtomicInteger seq = new AtomicInteger(1);
+    private final AtomicInteger pingMs = new AtomicInteger(0);
+
+    private boolean hasSnapshotSeq = false;
+    private int lastSnapshotSeq = 0;
+
+    private int attackLatch = 0;
+    private int skillFLatch = 0;
+    private int skillILatch = 0;
+    private int pendingEmote = Protocol.EMOTE_NONE;
+    private int frameCounter = 0;
+    private long lastSendMs = 0L;
+    private long lastPingMs = 0L;
+
+    private final Thread recvThread;
+
+    public UdpClient(String host, int port, int sessionToken, int mySlot,
+                     Consumer<WorldSnapshot> onSnapshot) throws IOException {
+        this.serverAddr = InetAddress.getByName(host);
+        this.serverPort = port;
+        this.sessionToken = sessionToken;
+        this.mySlot = mySlot;
+        this.onSnapshot = onSnapshot;
+        this.socket = new DatagramSocket();
+        this.socket.setSoTimeout(250);
+
+        this.recvThread = new Thread(this::recvLoop, "bkpvp-udp-reader");
+        this.recvThread.setDaemon(true);
+        this.recvThread.start();
+    }
+
+    public int getPingMs() {
+        return pingMs.get();
+    }
+
+    public boolean isHandshakeAcked() {
+        return handshakeAcked.get();
+    }
+
+    public synchronized void latchActionButtons(int pressedButtons) {
+        if ((pressedButtons & Protocol.BTN_ATTACK) != 0) {
+            attackLatch = Protocol.STICKY_LATCH_FRAMES;
+        }
+        if ((pressedButtons & Protocol.BTN_SKILL_F) != 0) {
+            skillFLatch = Protocol.STICKY_LATCH_FRAMES;
+        }
+        if ((pressedButtons & Protocol.BTN_SKILL_I) != 0) {
+            skillILatch = Protocol.STICKY_LATCH_FRAMES;
+        }
+    }
+
+    public synchronized void queueEmote(int emoteId) {
+        if (emoteId >= Protocol.EMOTE_YAY && emoteId <= Protocol.EMOTE_HAHAHA) {
+            pendingEmote = emoteId;
+            sendRaw(PacketCodec.encodeUdpEmote(nextSeq(), sessionToken, emoteId));
+        }
+    }
+
+    public void sendHandshakeIfNeeded() {
+        if (!handshakeAcked.get()) {
+            sendRaw(PacketCodec.encodeUdpHandshake(nextSeq(), sessionToken, mySlot));
+        }
+    }
+
+    public synchronized void tickSend(int heldButtons) {
+        if (!running.get()) {
+            return;
+        }
+        long nowMs = System.currentTimeMillis();
+        sendHandshakeIfNeeded();
+
+        int buttons = heldButtons;
+        if (attackLatch > 0) {
+            buttons |= Protocol.BTN_ATTACK;
+            attackLatch--;
+        }
+        if (skillFLatch > 0) {
+            buttons |= Protocol.BTN_SKILL_F;
+            skillFLatch--;
+        }
+        if (skillILatch > 0) {
+            buttons |= Protocol.BTN_SKILL_I;
+            skillILatch--;
+        }
+
+        int emote = pendingEmote;
+        pendingEmote = Protocol.EMOTE_NONE;
+
+        sendRaw(PacketCodec.encodeUdpInput(nextSeq(), sessionToken, frameCounter++, buttons, emote));
+        lastSendMs = nowMs;
+
+        if (nowMs - lastPingMs >= Protocol.PING_INTERVAL_MS) {
+            lastPingMs = nowMs;
+            sendRaw(PacketCodec.encodeUdpPing(nextSeq(), sessionToken, System.nanoTime() / 1_000_000L));
+        }
+    }
+
+    private int nextSeq() {
+        return seq.getAndIncrement() & 0xFFFF;
+    }
+
+    private void sendRaw(byte[] data) {
+        try {
+            DatagramPacket pkt = new DatagramPacket(data, data.length, serverAddr, serverPort);
+            socket.send(pkt);
+        } catch (IOException ignored) {
+        }
+    }
+
+    private void recvLoop() {
+        byte[] buf = new byte[Protocol.MAX_UDP_PACKET];
+        while (running.get()) {
+            DatagramPacket pkt = new DatagramPacket(buf, buf.length);
+            try {
+                socket.receive(pkt);
+            } catch (IOException e) {
+                continue;
+            }
+            if (pkt.getLength() < Protocol.UDP_HEADER_LEN) {
+                continue;
+            }
+            int magic = buf[0] & 0xFF;
+            if (magic != Protocol.UDP_MAGIC) {
+                continue;
+            }
+            int opcode = buf[1] & 0xFF;
+            int pktSeq = ((buf[2] & 0xFF) << 8) | (buf[3] & 0xFF);
+            if (opcode == Protocol.OP_UDP_HANDSHAKE_ACK) {
+                handshakeAcked.set(true);
+            } else if (opcode == Protocol.OP_UDP_PONG && pkt.getLength() == Protocol.UDP_HEADER_LEN + 8) {
+                long sentMs = 0L;
+                for (int i = 0; i < 8; i++) {
+                    sentMs = (sentMs << 8) | (buf[Protocol.UDP_HEADER_LEN + i] & 0xFFL);
+                }
+                long rtt = (System.nanoTime() / 1_000_000L) - sentMs;
+                if (rtt >= 0 && rtt < 10_000) {
+                    pingMs.set((int) rtt);
+                }
+            } else if (opcode == Protocol.OP_UDP_SNAPSHOT && pkt.getLength() == Protocol.UDP_HEADER_LEN + 64) {
+                if (hasSnapshotSeq && (short) (pktSeq - lastSnapshotSeq) <= 0) {
+                    continue;
+                }
+                hasSnapshotSeq = true;
+                lastSnapshotSeq = pktSeq;
+                WorldSnapshot snap = PacketCodec.decodeWorldSnapshot(pktSeq, buf, Protocol.UDP_HEADER_LEN, 64);
+                if (snap != null && onSnapshot != null) {
+                    onSnapshot.accept(snap);
+                }
+            }
+        }
+    }
+
+    public void close() {
+        running.set(false);
+        socket.close();
+    }
+}

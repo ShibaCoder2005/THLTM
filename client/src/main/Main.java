@@ -1,21 +1,274 @@
 package main;
 
+import java.awt.CardLayout;
+import java.io.IOException;
+import java.util.List;
+
 import javax.swing.JFrame;
+import javax.swing.JOptionPane;
+import javax.swing.JPanel;
 import javax.swing.WindowConstants;
 
+import net.OnlineClientManager;
+import net.PacketModels.ChatMessage;
+import net.PacketModels.EloUpdate;
+import net.PacketModels.GameOver;
+import net.PacketModels.GameStart;
+import net.PacketModels.LeaderboardEntry;
+import net.PacketModels.LoginResp;
+import net.PacketModels.RoomInfo;
+import net.PacketModels.RoomUpdate;
+import net.PacketModels.WorldSnapshot;
+import ui.LeaderboardDialog;
+import ui.LobbyPanel;
+import ui.LoginPanel;
+import ui.WaitingRoomPanel;
+
 public class Main {
+    private static final String CARD_LOGIN = "LOGIN";
+    private static final String CARD_LOBBY = "LOBBY";
+    private static final String CARD_ROOM = "ROOM";
+    private static final String CARD_ARENA = "ARENA";
+
     public static JFrame window;
 
     public static void main(String[] args) {
         window = new JFrame();
         window.setDefaultCloseOperation(WindowConstants.EXIT_ON_CLOSE);
         window.setResizable(false);
-        window.setTitle("BKPvP Arena");
+        window.setTitle("BKPvP Arena Online");
+
+        CardLayout cards = new CardLayout();
+        JPanel root = new JPanel(cards);
 
         GamePanel gamePanel = new GamePanel();
-        window.add(gamePanel);
-
         gamePanel.config.loadConfig();
+
+        final OnlineClientManager[] netRef = new OnlineClientManager[1];
+        final LoginPanel[] loginRef = new LoginPanel[1];
+        final LobbyPanel[] lobbyRef = new LobbyPanel[1];
+        final WaitingRoomPanel[] roomRef = new WaitingRoomPanel[1];
+        final String[] currentCard = { CARD_LOGIN };
+
+        OnlineClientManager net = new OnlineClientManager(new OnlineClientManager.Listener() {
+            @Override
+            public void onAuthStatus(boolean ok, String message) {
+                loginRef[0].setStatus(ok, message);
+            }
+
+            @Override
+            public void onLoginSuccess(LoginResp user) {
+                lobbyRef[0].clearChat();
+                lobbyRef[0].setUser(user);
+                currentCard[0] = CARD_LOBBY;
+                cards.show(root, CARD_LOBBY);
+                netRef[0].requestRoomList();
+            }
+
+            @Override
+            public void onRoomList(List<RoomInfo> rooms) {
+                lobbyRef[0].setRooms(rooms);
+            }
+
+            @Override
+            public void onRoomEntered(RoomUpdate update) {
+                roomRef[0].clearChat();
+                LoginResp me = netRef[0].getCurrentUser();
+                roomRef[0].updateRoom(update, me != null ? me.userId() : 0);
+                currentCard[0] = CARD_ROOM;
+                cards.show(root, CARD_ROOM);
+            }
+
+            @Override
+            public void onRoomUpdate(RoomUpdate update) {
+                LoginResp me = netRef[0].getCurrentUser();
+                roomRef[0].updateRoom(update, me != null ? me.userId() : 0);
+                if (CARD_LOBBY.equals(currentCard[0])) {
+                    currentCard[0] = CARD_ROOM;
+                    cards.show(root, CARD_ROOM);
+                }
+            }
+
+            @Override
+            public void onGameStart(GameStart start) {
+                RoomUpdate r = netRef[0].getCurrentRoom();
+                String p1Name = r != null ? r.p1Name() : "P1";
+                String p2Name = (r != null && r.p2UserId() != 0) ? r.p2Name() : "P2";
+                gamePanel.startOnlineMatch(start, p1Name, p2Name);
+                currentCard[0] = CARD_ARENA;
+                cards.show(root, CARD_ARENA);
+                gamePanel.requestFocusInWindow();
+            }
+
+            @Override
+            public void onGameOver(GameOver over) {
+                RoomUpdate r = netRef[0].getCurrentRoom();
+                int p1Id = r != null ? r.p1UserId() : 0;
+                int p2Id = r != null ? r.p2UserId() : 0;
+                gamePanel.onOnlineGameOver(over, p1Id, p2Id);
+            }
+
+            @Override
+            public void onEloUpdate(EloUpdate update) {
+                gamePanel.onOnlineEloUpdate(update);
+                lobbyRef[0].setUser(netRef[0].getCurrentUser());
+            }
+
+            @Override
+            public void onLeaderboard(List<LeaderboardEntry> entries) {
+                new LeaderboardDialog(window, entries).setVisible(true);
+            }
+
+            @Override
+            public void onChatMessage(ChatMessage msg) {
+                if (CARD_ROOM.equals(currentCard[0])) {
+                    roomRef[0].appendChat(msg);
+                } else {
+                    lobbyRef[0].appendChat(msg);
+                }
+            }
+
+            @Override
+            public void onSnapshot(WorldSnapshot snap) {
+                gamePanel.onNetworkSnapshot(snap);
+            }
+
+            @Override
+            public void onError(String message) {
+                JOptionPane.showMessageDialog(window, message, "Thong bao", JOptionPane.WARNING_MESSAGE);
+            }
+
+            @Override
+            public void onDisconnected(String reason) {
+                if (CARD_LOGIN.equals(currentCard[0])) {
+                    loginRef[0].setStatus(false, reason);
+                    return;
+                }
+                currentCard[0] = CARD_LOGIN;
+                cards.show(root, CARD_LOGIN);
+                loginRef[0].setStatus(false, reason);
+            }
+        });
+        netRef[0] = net;
+        gamePanel.netManager = net;
+        gamePanel.onlineCallbacks = new GamePanel.OnlineArenaCallbacks() {
+            @Override
+            public void onBackToLobby() {
+                net.leaveRoom();
+                lobbyRef[0].clearChat();
+                lobbyRef[0].setUser(net.getCurrentUser());
+                currentCard[0] = CARD_LOBBY;
+                cards.show(root, CARD_LOBBY);
+                net.requestRoomList();
+            }
+
+            @Override
+            public void onRematchReady() {
+                net.setReady(true);
+                currentCard[0] = CARD_ROOM;
+                cards.show(root, CARD_ROOM);
+            }
+        };
+
+        loginRef[0] = new LoginPanel(new LoginPanel.Actions() {
+            @Override
+            public void onLogin(String host, int port, String username, String password) {
+                try {
+                    if (!net.isConnected()) {
+                        net.connect(host, port);
+                    }
+                    net.login(username, password);
+                } catch (IOException e) {
+                    loginRef[0].setStatus(false, "Khong ket noi duoc server: " + e.getMessage());
+                }
+            }
+
+            @Override
+            public void onRegister(String host, int port, String username, String password) {
+                try {
+                    if (!net.isConnected()) {
+                        net.connect(host, port);
+                    }
+                    net.register(username, password);
+                } catch (IOException e) {
+                    loginRef[0].setStatus(false, "Khong ket noi duoc server: " + e.getMessage());
+                }
+            }
+
+            @Override
+            public void onPlayOffline() {
+                gamePanel.onlineMode = false;
+                gamePanel.currentMap = 0;
+                gamePanel.gameState = gamePanel.titleState;
+                currentCard[0] = CARD_ARENA;
+                cards.show(root, CARD_ARENA);
+                gamePanel.requestFocusInWindow();
+            }
+        });
+
+        lobbyRef[0] = new LobbyPanel(new LobbyPanel.Actions() {
+            @Override
+            public void onRefreshRooms() {
+                net.requestRoomList();
+            }
+
+            @Override
+            public void onCreateRoom(String name, int mapId, int modeFlags) {
+                net.createRoom(name, mapId, modeFlags);
+            }
+
+            @Override
+            public void onJoinRoom(int roomId) {
+                net.joinRoom(roomId);
+            }
+
+            @Override
+            public void onLeaderboard() {
+                net.requestLeaderboard();
+            }
+
+            @Override
+            public void onSendLobbyChat(String text) {
+                net.sendChat(text);
+            }
+
+            @Override
+            public void onLogout() {
+                net.logout();
+                currentCard[0] = CARD_LOGIN;
+                cards.show(root, CARD_LOGIN);
+                loginRef[0].setStatus(true, "Da dang xuat.");
+            }
+        });
+
+        roomRef[0] = new WaitingRoomPanel(new WaitingRoomPanel.Actions() {
+            @Override
+            public void onToggleReady(boolean nextReady) {
+                net.setReady(nextReady);
+            }
+
+            @Override
+            public void onLeaveRoom() {
+                net.leaveRoom();
+                lobbyRef[0].clearChat();
+                lobbyRef[0].setUser(net.getCurrentUser());
+                currentCard[0] = CARD_LOBBY;
+                cards.show(root, CARD_LOBBY);
+                net.requestRoomList();
+            }
+
+            @Override
+            public void onSendRoomChat(String text) {
+                net.sendChat(text);
+            }
+        });
+
+        root.add(loginRef[0], CARD_LOGIN);
+        root.add(lobbyRef[0], CARD_LOBBY);
+        root.add(roomRef[0], CARD_ROOM);
+        root.add(gamePanel, CARD_ARENA);
+
+        window.add(root);
         if (gamePanel.fullScreenOn == true) {
             window.setUndecorated(true);
         }

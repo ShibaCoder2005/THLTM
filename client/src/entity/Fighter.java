@@ -1,11 +1,17 @@
 package entity;
 
 import java.awt.AlphaComposite;
+import java.awt.BasicStroke;
+import java.awt.Color;
+import java.awt.Font;
+import java.awt.FontMetrics;
 import java.awt.Graphics2D;
 import java.awt.Rectangle;
 import java.awt.image.BufferedImage;
 
 import main.GamePanel;
+import net.PacketModels.FighterState;
+import net.Protocol;
 import object.OBJ_Fireball;
 import object.OBJ_Plasma;
 import object.OBJ_Shield_Wood;
@@ -19,13 +25,21 @@ public class Fighter extends Entity {
     private static final int ATTACK_HIT_END = 25;
 
     public final FighterControls controls = new FighterControls();
-    public final String displayName;
+    public String displayName;
     public final String spriteBasePath;
     public final int spawnCol;
     public final int spawnRow;
     public final String spawnDirection;
 
     private boolean attackHit;
+
+    /* Online LERP interpolation & emote display */
+    private float targetX;
+    private float targetY;
+    private float renderX;
+    private float renderY;
+    private boolean netInitialized;
+    public int emoteId = Protocol.EMOTE_NONE;
 
     public Fighter(GamePanel gp, String displayName, String spriteBasePath, int spawnCol, int spawnRow,
             String spawnDirection) {
@@ -66,11 +80,46 @@ public class Fighter extends Entity {
         flags.blocking = false;
         flags.alive = true;
         flags.dying = false;
+        flags.burning = false;
         flags.collisionOn = false;
         timers.skillCooldown = 0;
         timers.spriteNum = 1;
         timers.spriteCounter = 0;
         attackHit = false;
+        emoteId = Protocol.EMOTE_NONE;
+        netInitialized = false;
+    }
+
+    public void applyNetState(FighterState st) {
+        if (!netInitialized || Math.abs(st.posX() - renderX) > gp.tileSize * 2
+                || Math.abs(st.posY() - renderY) > gp.tileSize * 2) {
+            renderX = st.posX();
+            renderY = st.posY();
+            netInitialized = true;
+        }
+        targetX = st.posX();
+        targetY = st.posY();
+        combat.life = st.hp();
+        position.direction = Protocol.directionToString(st.direction());
+        flags.alive = (st.stateFlags() & Protocol.FSTATE_ALIVE) != 0;
+        flags.attacking = (st.stateFlags() & Protocol.FSTATE_ATTACKING) != 0;
+        flags.blocking = (st.stateFlags() & Protocol.FSTATE_BLOCKING) != 0;
+        flags.dying = (st.stateFlags() & Protocol.FSTATE_DYING) != 0;
+        flags.burning = (st.stateFlags() & Protocol.FSTATE_BURNING) != 0;
+        timers.spriteNum = Math.max(1, st.spriteNum());
+        timers.spriteCounter = st.attackCounter();
+        timers.skillCooldown = st.skillCooldown();
+        emoteId = st.emoteId();
+    }
+
+    public void interpolateStep() {
+        if (!netInitialized) {
+            return;
+        }
+        renderX += 0.25f * (targetX - renderX);
+        renderY += 0.25f * (targetY - renderY);
+        position.worldX = Math.round(renderX);
+        position.worldY = Math.round(renderY);
     }
 
     @Override
@@ -251,13 +300,13 @@ public class Fighter extends Entity {
             return;
         }
         if (target.flags.blocking) {
-            gp.ui.addMessage(target.displayName + " đỡ đòn!");
+            gp.ui.addMessage(target.displayName + " do don!");
             return;
         }
 
         gp.playSE(5);
         target.combat.life -= attack;
-        gp.ui.addMessage(displayName + ": " + attack + " sát thương!");
+        gp.ui.addMessage(displayName + ": " + attack + " sat thuong!");
         if (target.combat.life <= 0) {
             target.die();
         }
@@ -290,6 +339,11 @@ public class Fighter extends Entity {
         BufferedImage image = WalkAnimation.frameForDirection(sprites, position.direction,
                 flags.attacking ? WalkAnimation.IDLE : timers.spriteNum);
 
+        if (flags.burning) {
+            g2.setColor(new Color(255, 90, 20, 140));
+            g2.fillOval(getScreenX() + 6, getScreenY() + 10, gp.tileSize - 12, gp.tileSize - 14);
+        }
+
         if (flags.blocking) {
             g2.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, 0.55f));
         }
@@ -307,6 +361,33 @@ public class Fighter extends Entity {
         }
 
         g2.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, 1f));
+
+        String emoteLabel = Protocol.emoteText(emoteId);
+        if (!emoteLabel.isEmpty()) {
+            drawEmoteBox(g2, emoteLabel);
+        }
+    }
+
+    private void drawEmoteBox(Graphics2D g2, String label) {
+        Font oldFont = g2.getFont();
+        Font emoteFont = oldFont.deriveFont(Font.BOLD, 20f);
+        g2.setFont(emoteFont);
+        FontMetrics fm = g2.getFontMetrics();
+        int padX = 10;
+        int padY = 6;
+        int boxW = fm.stringWidth(label) + padX * 2;
+        int boxH = fm.getHeight() + padY;
+        int boxX = getScreenX() + (gp.tileSize - boxW) / 2;
+        int boxY = getScreenY() - boxH - 8;
+
+        g2.setColor(new Color(255, 250, 225, 235));
+        g2.fillRoundRect(boxX, boxY, boxW, boxH, 10, 10);
+        g2.setColor(new Color(30, 30, 30));
+        g2.setStroke(new BasicStroke(2f));
+        g2.drawRoundRect(boxX, boxY, boxW, boxH, 10, 10);
+        g2.setStroke(new BasicStroke(1f));
+        g2.drawString(label, boxX + padX, boxY + fm.getAscent() + padY / 2);
+        g2.setFont(oldFont);
     }
 
     private BufferedImage slashForDirection(String direction) {
