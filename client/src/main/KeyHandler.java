@@ -4,6 +4,7 @@ import java.awt.event.KeyEvent;
 import java.awt.event.KeyListener;
 
 import main.input.InputStateRouter;
+import net.Protocol;
 
 public class KeyHandler implements KeyListener {
     GamePanel gp;
@@ -30,6 +31,32 @@ public class KeyHandler implements KeyListener {
     @Override
     public void keyReleased(KeyEvent e) {
         int code = e.getKeyCode();
+
+        if (gp.onlineMode) {
+            if (code == KeyEvent.VK_W || code == KeyEvent.VK_UP) {
+                gp.onlineButtons &= ~Protocol.BTN_UP;
+            }
+            if (code == KeyEvent.VK_S || code == KeyEvent.VK_DOWN) {
+                gp.onlineButtons &= ~Protocol.BTN_DOWN;
+            }
+            if (code == KeyEvent.VK_A || code == KeyEvent.VK_LEFT) {
+                gp.onlineButtons &= ~Protocol.BTN_LEFT;
+            }
+            if (code == KeyEvent.VK_D || code == KeyEvent.VK_RIGHT) {
+                gp.onlineButtons &= ~Protocol.BTN_RIGHT;
+            }
+            if (code == KeyEvent.VK_F || code == KeyEvent.VK_PERIOD) {
+                gp.onlineButtons &= ~Protocol.BTN_SKILL_F;
+            }
+            if (code == KeyEvent.VK_I || code == KeyEvent.VK_COMMA) {
+                gp.onlineButtons &= ~Protocol.BTN_SKILL_I;
+            }
+            if (code == KeyEvent.VK_K || code == KeyEvent.VK_SLASH) {
+                gp.onlineButtons &= ~Protocol.BTN_BLOCK;
+            }
+            return;
+        }
+
         var p1 = gp.player1.controls;
         var p2 = gp.player2.controls;
 

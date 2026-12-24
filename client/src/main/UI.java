@@ -12,6 +12,7 @@ import java.util.ArrayList;
 import javax.imageio.ImageIO;
 
 import entity.Fighter;
+import net.Protocol;
 
 public class UI {
     GamePanel gp;
@@ -51,6 +52,9 @@ public class UI {
         if (gp.gameState == gp.playState) {
             drawFighterBars(gp.player1, gp.tileSize, gp.tileSize / 2, new Color(40, 120, 220));
             drawFighterBars(gp.player2, gp.screenWidth - gp.tileSize * 6, gp.tileSize / 2, new Color(210, 60, 70));
+            if (gp.onlineMode) {
+                drawOnlineHud();
+            }
             drawMessage();
             drawControlsHint();
         }
@@ -61,6 +65,44 @@ public class UI {
         }
         if (gp.gameState == gp.gameOverState) {
             drawGameOverScreen();
+        }
+    }
+
+    private void drawOnlineHud() {
+        int ping = gp.netManager != null ? gp.netManager.getPingMs() : 0;
+        g2.setFont(g2.getFont().deriveFont(Font.BOLD, 20f));
+        g2.setColor(new Color(140, 255, 160));
+        g2.drawString("Ping: " + ping + " ms", gp.screenWidth - gp.tileSize * 3, gp.screenHeight - 16);
+
+        if ((gp.onlineModeFlags & Protocol.MODE_SUDDEN_DEATH) != 0) {
+            String timer = gp.onlineRemainingSec + "s";
+            g2.setFont(g2.getFont().deriveFont(Font.BOLD, 42f));
+            int x = getXforCenteredText(timer);
+            g2.setColor(Color.BLACK);
+            g2.drawString(timer, x + 2, gp.tileSize + 2);
+            g2.setColor(gp.onlineRemainingSec <= 15 ? new Color(255, 90, 90) : Color.YELLOW);
+            g2.drawString(timer, x, gp.tileSize);
+        }
+
+        if ((gp.onlineModeFlags & Protocol.MODE_DOUBLE_DAMAGE) != 0) {
+            String badge = "x2 DMG";
+            g2.setFont(g2.getFont().deriveFont(Font.BOLD, 22f));
+            int x = getXforCenteredText(badge);
+            g2.setColor(new Color(255, 140, 40));
+            g2.drawString(badge, x, gp.tileSize + 26);
+        }
+
+        long elapsedSec = (System.currentTimeMillis() - gp.onlineMatchStartMs) / 1000L;
+        int cdLeft = gp.onlineCountdownSec - (int) elapsedSec;
+        if (cdLeft > 0) {
+            String cdText = String.valueOf(cdLeft);
+            g2.setFont(g2.getFont().deriveFont(Font.BOLD, 120f));
+            int x = getXforCenteredText(cdText);
+            int y = gp.screenHeight / 2;
+            g2.setColor(Color.BLACK);
+            g2.drawString(cdText, x + 4, y + 4);
+            g2.setColor(Color.WHITE);
+            g2.drawString(cdText, x, y);
         }
     }
 
@@ -118,8 +160,13 @@ public class UI {
     private void drawControlsHint() {
         g2.setFont(g2.getFont().deriveFont(Font.PLAIN, 16f));
         g2.setColor(new Color(255, 255, 255, 180));
-        g2.drawString("P1: WASD  J chém  K đỡ  F lửa  I plasma", gp.tileSize, gp.screenHeight - 28);
-        g2.drawString("P2: Mũi tên  L chém  / đỡ  . lửa  , plasma", gp.tileSize, gp.screenHeight - 10);
+        if (gp.onlineMode) {
+            g2.drawString("WASD di chuyen | J chem | K do | F lua | I plasma | 1-4 Emote | ESC Dau hang",
+                    gp.tileSize, gp.screenHeight - 16);
+        } else {
+            g2.drawString("P1: WASD  J chem  K do  F lua  I plasma", gp.tileSize, gp.screenHeight - 28);
+            g2.drawString("P2: Mui ten  L chem  / do  . lua  , plasma", gp.tileSize, gp.screenHeight - 10);
+        }
     }
 
     public void drawTitleScreen() {
@@ -152,13 +199,13 @@ public class UI {
         g2.drawString(text, x, y + gp.tileSize);
 
         g2.setFont(g2.getFont().deriveFont(Font.BOLD, 36F));
-        text = "Đấu trường 1 vs 1";
+        text = "Dau truong 1 vs 1";
         x = getXforCenteredText(text);
         y += gp.tileSize * 2;
         g2.drawString(text, x, y);
 
         g2.setFont(g2.getFont().deriveFont(Font.BOLD, 42F));
-        text = "BẮT ĐẦU";
+        text = "BAT DAU";
         x = getXforCenteredText(text);
         y += gp.tileSize * 2;
         g2.drawString(text, x, y);
@@ -166,7 +213,7 @@ public class UI {
             g2.drawString(">", x - 48, y);
         }
 
-        text = "THOÁT";
+        text = "THOAT";
         x = getXforCenteredText(text);
         y += gp.tileSize;
         g2.drawString(text, x, y);
@@ -177,7 +224,7 @@ public class UI {
 
     public void drawPauseScreen() {
         g2.setFont(g2.getFont().deriveFont(Font.PLAIN, 80F));
-        String text = "Tạm Dừng";
+        String text = "Tam Dung";
         int x = getXforCenteredText(text);
         int y = gp.screenHeight / 2;
         g2.drawString(text, x, y);
@@ -188,7 +235,7 @@ public class UI {
         g2.fillRect(0, 0, gp.screenWidth, gp.screenHeight);
 
         g2.setFont(g2.getFont().deriveFont(Font.BOLD, 90f));
-        String text = gp.winnerName + " thắng!";
+        String text = gp.winnerName.equals("Hoa") ? "Hoa nhau!" : gp.winnerName + " thang!";
         int x = getXforCenteredText(text);
         int y = gp.tileSize * 4;
         g2.setColor(Color.black);
@@ -196,16 +243,31 @@ public class UI {
         g2.setColor(Color.white);
         g2.drawString(text, x - 4, y - 4);
 
+        if (gp.onlineMode) {
+            g2.setFont(g2.getFont().deriveFont(Font.BOLD, 28f));
+            if (!gp.onlineEndReason.isEmpty()) {
+                int rx = getXforCenteredText(gp.onlineEndReason);
+                g2.setColor(new Color(255, 220, 130));
+                g2.drawString(gp.onlineEndReason, rx, y + 48);
+            }
+            if (!gp.onlineEloText.isEmpty()) {
+                int ex = getXforCenteredText(gp.onlineEloText);
+                g2.setColor(new Color(140, 235, 255));
+                g2.drawString(gp.onlineEloText, ex, y + 86);
+            }
+        }
+
         g2.setFont(g2.getFont().deriveFont(50f));
-        text = "Đấu lại";
+        text = gp.onlineMode ? "Ready" : "Dau lai";
         x = getXforCenteredText(text);
         y += gp.tileSize * 3;
+        g2.setColor(Color.white);
         g2.drawString(text, x, y);
         if (commandNum == 0) {
             g2.drawString(">", x - 40, y);
         }
 
-        text = "Về menu";
+        text = gp.onlineMode ? "Back" : "Ve menu";
         x = getXforCenteredText(text);
         y += 55;
         g2.drawString(text, x, y);

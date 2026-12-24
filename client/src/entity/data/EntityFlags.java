@@ -6,4 +6,5 @@ public class EntityFlags {
     public boolean blocking;
     public boolean alive = true;
     public boolean dying;
+    public boolean burning;
 }

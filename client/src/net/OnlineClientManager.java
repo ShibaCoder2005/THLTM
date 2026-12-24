@@ -1,0 +1,280 @@
+package net;
+
+import java.io.IOException;
+import java.util.List;
+
+import javax.swing.SwingUtilities;
+
+import net.PacketModels.ChatMessage;
+import net.PacketModels.EloUpdate;
+import net.PacketModels.GameOver;
+import net.PacketModels.GameStart;
+import net.PacketModels.LeaderboardEntry;
+import net.PacketModels.LoginResp;
+import net.PacketModels.RoomInfo;
+import net.PacketModels.RoomUpdate;
+import net.PacketModels.TcpFrame;
+import net.PacketModels.WorldSnapshot;
+
+/**
+ * OnlineClientManager - Dieu phoi TCP + UDP va chuyen su kien an toan ve Swing EDT.
+ */
+public class OnlineClientManager {
+    public interface Listener {
+        void onAuthStatus(boolean ok, String message);
+        void onLoginSuccess(LoginResp user);
+        void onRoomList(List<RoomInfo> rooms);
+        void onRoomEntered(RoomUpdate update);
+        void onRoomUpdate(RoomUpdate update);
+        void onGameStart(GameStart start);
+        void onGameOver(GameOver over);
+        void onEloUpdate(EloUpdate update);
+        void onLeaderboard(List<LeaderboardEntry> entries);
+        void onChatMessage(ChatMessage msg);
+        void onSnapshot(WorldSnapshot snap);
+        void onError(String message);
+        void onDisconnected(String reason);
+    }
+
+    private final Listener listener;
+    private TcpClient tcp;
+    private UdpClient udp;
+    private String host = "127.0.0.1";
+    private LoginResp currentUser;
+    private RoomUpdate currentRoom;
+    private GameStart currentMatch;
+    private boolean inRoom = false;
+
+    public OnlineClientManager(Listener listener) {
+        this.listener = listener;
+    }
+
+    public void connect(String host, int tcpPort) throws IOException {
+        disconnectQuietly();
+        this.host = host;
+        this.tcp = new TcpClient(host, tcpPort, this::handleTcpFrame,
+                reason -> SwingUtilities.invokeLater(() -> listener.onDisconnected(reason)));
+    }
+
+    public boolean isConnected() {
+        return tcp != null && tcp.isConnected();
+    }
+
+    public LoginResp getCurrentUser() {
+        return currentUser;
+    }
+
+    public RoomUpdate getCurrentRoom() {
+        return currentRoom;
+    }
+
+    public GameStart getCurrentMatch() {
+        return currentMatch;
+    }
+
+    public int getPingMs() {
+        return udp != null ? udp.getPingMs() : 0;
+    }
+
+    public void register(String username, String password) {
+        sendSafe(Protocol.OP_TCP_REGISTER_REQ, PacketCodec.encodeAuthReq(username, password));
+    }
+
+    public void login(String username, String password) {
+        sendSafe(Protocol.OP_TCP_LOGIN_REQ, PacketCodec.encodeAuthReq(username, password));
+    }
+
+    public void logout() {
+        stopUdp();
+        inRoom = false;
+        currentRoom = null;
+        currentUser = null;
+        sendSafe(Protocol.OP_TCP_LOGOUT_REQ, null);
+    }
+
+    public void requestRoomList() {
+        sendSafe(Protocol.OP_TCP_ROOM_LIST_REQ, null);
+    }
+
+    public void createRoom(String roomName, int mapId, int modeFlags) {
+        sendSafe(Protocol.OP_TCP_ROOM_CREATE_REQ, PacketCodec.encodeRoomCreateReq(roomName, mapId, modeFlags));
+    }
+
+    public void joinRoom(int roomId) {
+        sendSafe(Protocol.OP_TCP_ROOM_JOIN_REQ, PacketCodec.encodeRoomId(roomId));
+    }
+
+    public void leaveRoom() {
+        stopUdp();
+        inRoom = false;
+        currentRoom = null;
+        currentMatch = null;
+        sendSafe(Protocol.OP_TCP_ROOM_LEAVE_REQ, null);
+    }
+
+    public void setReady(boolean ready) {
+        sendSafe(Protocol.OP_TCP_ROOM_READY_REQ, PacketCodec.encodeReadyReq(ready));
+    }
+
+    public void surrender() {
+        sendSafe(Protocol.OP_TCP_SURRENDER_REQ, null);
+    }
+
+    public void requestLeaderboard() {
+        sendSafe(Protocol.OP_TCP_LEADERBOARD_REQ, null);
+    }
+
+    public void sendChat(String text) {
+        String sender = currentUser != null ? currentUser.username() : "";
+        sendSafe(Protocol.OP_TCP_CHAT_MSG, PacketCodec.encodeChatMsg(sender, text));
+    }
+
+    public void sendInputTick(int heldButtons) {
+        if (udp != null) {
+            udp.tickSend(heldButtons);
+        }
+    }
+
+    public void latchAction(int btnBit) {
+        if (udp != null) {
+            udp.latchActionButtons(btnBit);
+        }
+    }
+
+    public void sendEmote(int emoteId) {
+        if (udp != null) {
+            udp.queueEmote(emoteId);
+        }
+    }
+
+    public void stopUdp() {
+        if (udp != null) {
+            udp.close();
+            udp = null;
+        }
+    }
+
+    public void disconnectQuietly() {
+        stopUdp();
+        if (tcp != null) {
+            tcp.close();
+            tcp = null;
+        }
+        inRoom = false;
+        currentRoom = null;
+        currentMatch = null;
+    }
+
+    private void sendSafe(int opcode, byte[] payload) {
+        if (tcp == null || !tcp.isConnected()) {
+            SwingUtilities.invokeLater(() -> listener.onError("Chua ket noi toi server."));
+            return;
+        }
+        try {
+            tcp.sendFrame(opcode, payload);
+        } catch (IOException e) {
+            SwingUtilities.invokeLater(() -> listener.onError("Loi gui du lieu: " + e.getMessage()));
+        }
+    }
+
+    private void handleTcpFrame(TcpFrame frame) {
+        int op = frame.opcode();
+        int st = frame.status();
+        byte[] pl = frame.payload();
+
+        switch (op) {
+            case Protocol.OP_TCP_REGISTER_RESP -> SwingUtilities.invokeLater(() ->
+                    listener.onAuthStatus(st == Protocol.STATUS_OK,
+                            st == Protocol.STATUS_OK ? "Dang ky thanh cong! Hay dang nhap." : Protocol.statusMessage(st)));
+            case Protocol.OP_TCP_LOGIN_RESP -> {
+                if (st == Protocol.STATUS_OK && pl.length == 48) {
+                    LoginResp user = PacketCodec.decodeLoginResp(pl);
+                    currentUser = user;
+                    inRoom = false;
+                    SwingUtilities.invokeLater(() -> listener.onLoginSuccess(user));
+                } else {
+                    SwingUtilities.invokeLater(() -> listener.onAuthStatus(false, Protocol.statusMessage(st)));
+                }
+            }
+            case Protocol.OP_TCP_ROOM_LIST_RESP -> {
+                if (st == Protocol.STATUS_OK) {
+                    List<RoomInfo> rooms = PacketCodec.decodeRoomList(pl);
+                    SwingUtilities.invokeLater(() -> listener.onRoomList(rooms));
+                }
+            }
+            case Protocol.OP_TCP_ROOM_CREATE_RESP, Protocol.OP_TCP_ROOM_JOIN_RESP -> {
+                if (st != Protocol.STATUS_OK) {
+                    SwingUtilities.invokeLater(() -> listener.onError(Protocol.statusMessage(st)));
+                }
+            }
+            case Protocol.OP_TCP_ROOM_UPDATE -> {
+                if (st == Protocol.STATUS_OK && pl.length == 120) {
+                    RoomUpdate upd = PacketCodec.decodeRoomUpdate(pl);
+                    currentRoom = upd;
+                    boolean firstEnter = !inRoom;
+                    inRoom = true;
+                    SwingUtilities.invokeLater(() -> {
+                        if (firstEnter) {
+                            listener.onRoomEntered(upd);
+                        } else {
+                            listener.onRoomUpdate(upd);
+                        }
+                    });
+                } else if (st != Protocol.STATUS_OK) {
+                    SwingUtilities.invokeLater(() -> listener.onError(Protocol.statusMessage(st)));
+                }
+            }
+            case Protocol.OP_TCP_GAME_START -> {
+                if (st == Protocol.STATUS_OK && pl.length == 16) {
+                    GameStart start = PacketCodec.decodeGameStart(pl);
+                    currentMatch = start;
+                    startUdp(start);
+                    SwingUtilities.invokeLater(() -> listener.onGameStart(start));
+                }
+            }
+            case Protocol.OP_TCP_GAME_OVER -> {
+                if (st == Protocol.STATUS_OK && pl.length == 8) {
+                    GameOver over = PacketCodec.decodeGameOver(pl);
+                    stopUdp();
+                    SwingUtilities.invokeLater(() -> listener.onGameOver(over));
+                }
+            }
+            case Protocol.OP_TCP_ELO_UPDATE -> {
+                if (st == Protocol.STATUS_OK && pl.length == 12) {
+                    EloUpdate upd = PacketCodec.decodeEloUpdate(pl);
+                    if (currentUser != null) {
+                        int wins = currentUser.wins() + (upd.delta() > 0 ? 1 : 0);
+                        int losses = currentUser.losses() + (upd.delta() < 0 ? 1 : 0);
+                        currentUser = new LoginResp(currentUser.userId(), upd.newElo(), wins, losses, currentUser.username());
+                    }
+                    SwingUtilities.invokeLater(() -> listener.onEloUpdate(upd));
+                }
+            }
+            case Protocol.OP_TCP_LEADERBOARD_RESP -> {
+                if (st == Protocol.STATUS_OK) {
+                    List<LeaderboardEntry> entries = PacketCodec.decodeLeaderboard(pl);
+                    SwingUtilities.invokeLater(() -> listener.onLeaderboard(entries));
+                }
+            }
+            case Protocol.OP_TCP_CHAT_MSG -> {
+                if (st == Protocol.STATUS_OK && pl.length == Protocol.CHAT_MSG_WIRE_LEN) {
+                    ChatMessage msg = PacketCodec.decodeChatMsg(pl);
+                    SwingUtilities.invokeLater(() -> listener.onChatMessage(msg));
+                }
+            }
+            default -> {
+            }
+        }
+    }
+
+    private void startUdp(GameStart start) {
+        stopUdp();
+        try {
+            udp = new UdpClient(host, start.udpPort(), start.sessionToken(), start.yourSlot(),
+                    listener::onSnapshot);
+            udp.sendHandshakeIfNeeded();
+        } catch (IOException e) {
+            SwingUtilities.invokeLater(() -> listener.onError("Khong mo duoc UDP: " + e.getMessage()));
+        }
+    }
+}
