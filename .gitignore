@@ -1,3 +1,15 @@
-bin/
+# Bytecode & build outputs
+client/bin/
 *.class
+server/*.o
+server/src/*.o
+server/server
+server/server_asan
+
+# Runtime database & artifacts
+server/data/*.db
+server/data/*.db-journal
+server/data/*.db-wal
+server/data/*.db-shm
+*.zip
 .DS_Store
