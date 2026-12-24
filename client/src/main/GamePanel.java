@@ -13,10 +13,25 @@ import javax.swing.JPanel;
 
 import entity.Entity;
 import entity.Fighter;
+import entity.Projectile;
 import entity.role.RenderableEntity;
+import net.OnlineClientManager;
+import net.PacketModels.EloUpdate;
+import net.PacketModels.GameOver;
+import net.PacketModels.GameStart;
+import net.PacketModels.ProjectileState;
+import net.PacketModels.WorldSnapshot;
+import net.Protocol;
+import object.OBJ_Fireball;
+import object.OBJ_Plasma;
 import tile.TileManager;
 
 public class GamePanel extends JPanel implements Runnable {
+    public interface OnlineArenaCallbacks {
+        void onBackToLobby();
+        void onRematchReady();
+    }
+
     final int originalTileSize = 32;
     final int scale = 2;
     public final int tileSize = originalTileSize * scale;
@@ -27,7 +42,7 @@ public class GamePanel extends JPanel implements Runnable {
 
     public int maxWorldCol = 20;
     public int maxWorldRow = 12;
-    public final int maxMap = 1;
+    public final int maxMap = 2;
     public int currentMap = 0;
     public int cameraX = 0;
     public int cameraY = 0;
@@ -38,6 +53,20 @@ public class GamePanel extends JPanel implements Runnable {
     public final int pauseState = 2;
     public final int gameOverState = 6;
     public String winnerName = "";
+
+    /* Online state */
+    public boolean onlineMode = false;
+    public int onlineButtons = 0;
+    public int onlineModeFlags = 0;
+    public int onlineRemainingSec = 0;
+    public int onlineCountdownSec = 0;
+    public long onlineMatchStartMs = 0L;
+    public String onlineEndReason = "";
+    public String onlineEloText = "";
+    public OnlineClientManager netManager;
+    public OnlineArenaCallbacks onlineCallbacks;
+    private volatile WorldSnapshot latestSnapshot;
+    private final Projectile[] netProjs = new Projectile[Protocol.MAX_PROJECTILES];
 
     int screenWidth2 = screenWidth;
     int screenHeight2 = screenHeight;
@@ -94,6 +123,82 @@ public class GamePanel extends JPanel implements Runnable {
         }
     }
 
+    public void startOnlineMatch(GameStart start, String p1Name, String p2Name) {
+        onlineMode = true;
+        onlineButtons = 0;
+        onlineModeFlags = start.modeFlags();
+        onlineRemainingSec = (start.modeFlags() & Protocol.MODE_SUDDEN_DEATH) != 0 ? Protocol.SUDDEN_DEATH_SEC : 0;
+        onlineCountdownSec = start.countdownSec();
+        onlineMatchStartMs = System.currentTimeMillis();
+        onlineEndReason = "";
+        onlineEloText = "";
+        latestSnapshot = null;
+        currentMap = start.mapId() == Protocol.MAP_VOLCANO_LAVA ? Protocol.MAP_VOLCANO_LAVA : Protocol.MAP_ARENA_CLASSIC;
+
+        player1.displayName = p1Name;
+        player2.displayName = p2Name;
+        retry();
+        gameState = playState;
+        requestFocusInWindow();
+    }
+
+    public void onNetworkSnapshot(WorldSnapshot snap) {
+        latestSnapshot = snap;
+    }
+
+    public void onOnlineGameOver(GameOver over, int p1UserId, int p2UserId) {
+        if (over.winnerUserId() == 0) {
+            winnerName = "Hoa";
+        } else if (over.winnerUserId() == p1UserId) {
+            winnerName = player1.displayName;
+        } else if (over.winnerUserId() == p2UserId) {
+            winnerName = player2.displayName;
+        } else {
+            winnerName = "?";
+        }
+        onlineEndReason = Protocol.endReasonText(over.reason());
+        gameState = gameOverState;
+        ui.commandNum = 0;
+    }
+
+    public void onOnlineEloUpdate(EloUpdate upd) {
+        String sign = upd.delta() >= 0 ? "+" : "";
+        onlineEloText = String.format("Elo: %d -> %d (%s%d)  [%s]",
+                upd.oldElo(), upd.newElo(), sign, upd.delta(), Protocol.rankTier(upd.newElo()));
+    }
+
+    public void onlineLatch(int btnBit) {
+        if (netManager != null) {
+            netManager.latchAction(btnBit);
+        }
+    }
+
+    public void onlineSendEmote(int emoteId) {
+        if (netManager != null) {
+            netManager.sendEmote(emoteId);
+        }
+    }
+
+    public void onlineSurrender() {
+        if (netManager != null && gameState == playState) {
+            netManager.surrender();
+        }
+    }
+
+    public void onlineRequestRematch() {
+        if (onlineCallbacks != null) {
+            onlineCallbacks.onRematchReady();
+        }
+    }
+
+    public void onlineBackToLobby() {
+        onlineMode = false;
+        onlineButtons = 0;
+        if (onlineCallbacks != null) {
+            onlineCallbacks.onBackToLobby();
+        }
+    }
+
     public void retry() {
         clearProjectiles();
         player1.setDefaultValues();
@@ -106,7 +211,7 @@ public class GamePanel extends JPanel implements Runnable {
     }
 
     public void onFighterDown(Fighter downed) {
-        if (gameState != playState) {
+        if (onlineMode || gameState != playState) {
             return;
         }
         Fighter winner = getOpponent(downed);
@@ -118,11 +223,16 @@ public class GamePanel extends JPanel implements Runnable {
     }
 
     private void clearProjectiles() {
-        for (int i = 0; i < projectile[0].length; i++) {
-            if (projectile[currentMap][i] != null) {
-                projectile[currentMap][i].flags.alive = false;
-                projectile[currentMap][i] = null;
+        for (int m = 0; m < maxMap; m++) {
+            for (int i = 0; i < projectile[m].length; i++) {
+                if (projectile[m][i] != null) {
+                    projectile[m][i].flags.alive = false;
+                    projectile[m][i] = null;
+                }
             }
+        }
+        for (int i = 0; i < netProjs.length; i++) {
+            netProjs[i] = null;
         }
     }
 
@@ -136,6 +246,9 @@ public class GamePanel extends JPanel implements Runnable {
     }
 
     public void startGameThread() {
+        if (gameThread != null) {
+            return;
+        }
         gameThread = new Thread(this);
         gameThread.start();
     }
@@ -145,13 +258,10 @@ public class GamePanel extends JPanel implements Runnable {
         double drawInterval = 1_000_000_000 / FPS;
         double delta = 0;
         long lastTime = System.nanoTime();
-        long currentTime;
-        long timer = 0;
 
         while (gameThread != null) {
-            currentTime = System.nanoTime();
+            long currentTime = System.nanoTime();
             delta += (currentTime - lastTime) / drawInterval;
-            timer += (currentTime - lastTime);
             lastTime = currentTime;
 
             if (delta >= 1) {
@@ -160,22 +270,59 @@ public class GamePanel extends JPanel implements Runnable {
                 drawToScreen();
                 delta--;
             }
-
-            if (timer >= 1_000_000_000) {
-                timer = 0;
-            }
         }
     }
 
     public void update() {
-        if (gameState == playState) {
-            player1.update();
-            player2.update();
-            entitySlotUpdater.updateSlots(projectile, currentMap);
+        if (gameState != playState) {
+            return;
+        }
+        if (onlineMode) {
+            if (netManager != null) {
+                netManager.sendInputTick(onlineButtons);
+            }
+            WorldSnapshot snap = latestSnapshot;
+            if (snap != null) {
+                onlineRemainingSec = snap.remainingSec();
+                onlineModeFlags = snap.modeFlags();
+                player1.applyNetState(snap.p1());
+                player2.applyNetState(snap.p2());
+                syncNetProjectiles(snap.projs());
+            }
+            player1.interpolateStep();
+            player2.interpolateStep();
+            return;
+        }
+        player1.update();
+        player2.update();
+        entitySlotUpdater.updateSlots(projectile, currentMap);
+    }
+
+    private void syncNetProjectiles(ProjectileState[] states) {
+        for (int i = 0; i < Protocol.MAX_PROJECTILES; i++) {
+            ProjectileState ps = states[i];
+            if (ps == null || !ps.active()) {
+                netProjs[i] = null;
+                projectile[currentMap][i] = null;
+                continue;
+            }
+            boolean needPlasma = ps.projType() == Protocol.PROJ_PLASMA;
+            if (netProjs[i] == null || (needPlasma && !(netProjs[i] instanceof OBJ_Plasma))
+                    || (!needPlasma && !(netProjs[i] instanceof OBJ_Fireball))) {
+                netProjs[i] = needPlasma ? new OBJ_Plasma(this) : new OBJ_Fireball(this);
+            }
+            netProjs[i].flags.alive = true;
+            netProjs[i].position.worldX = ps.posX();
+            netProjs[i].position.worldY = ps.posY();
+            netProjs[i].position.direction = Protocol.directionToString(ps.direction());
+            projectile[currentMap][i] = netProjs[i];
         }
     }
 
     public void drawToTempScreen() {
+        if (g2 == null) {
+            return;
+        }
         if (gameState == titleState) {
             ui.draw(g2);
         } else {
@@ -191,7 +338,7 @@ public class GamePanel extends JPanel implements Runnable {
 
     public void drawToScreen() {
         Graphics g = getGraphics();
-        if (g == null) {
+        if (g == null || tempScreen == null) {
             return;
         }
         g.drawImage(tempScreen, 0, 0, screenWidth2, screenHeight2, null);

@@ -3,12 +3,55 @@ package main;
 import java.awt.event.KeyEvent;
 
 import main.input.InputState;
+import net.Protocol;
 
 public class PlayInputState implements InputState {
 
     @Override
     public void onKeyPressed(KeyHandler keyHandler, int code) {
         var gp = keyHandler.getGamePanel();
+
+        if (gp.onlineMode) {
+            if (code == KeyEvent.VK_W || code == KeyEvent.VK_UP) {
+                gp.onlineButtons |= Protocol.BTN_UP;
+            }
+            if (code == KeyEvent.VK_S || code == KeyEvent.VK_DOWN) {
+                gp.onlineButtons |= Protocol.BTN_DOWN;
+            }
+            if (code == KeyEvent.VK_A || code == KeyEvent.VK_LEFT) {
+                gp.onlineButtons |= Protocol.BTN_LEFT;
+            }
+            if (code == KeyEvent.VK_D || code == KeyEvent.VK_RIGHT) {
+                gp.onlineButtons |= Protocol.BTN_RIGHT;
+            }
+            if (code == KeyEvent.VK_J || code == KeyEvent.VK_L) {
+                gp.onlineLatch(Protocol.BTN_ATTACK);
+            }
+            if (code == KeyEvent.VK_F || code == KeyEvent.VK_PERIOD) {
+                gp.onlineButtons |= Protocol.BTN_SKILL_F;
+                gp.onlineLatch(Protocol.BTN_SKILL_F);
+            }
+            if (code == KeyEvent.VK_I || code == KeyEvent.VK_COMMA) {
+                gp.onlineButtons |= Protocol.BTN_SKILL_I;
+                gp.onlineLatch(Protocol.BTN_SKILL_I);
+            }
+            if (code == KeyEvent.VK_K || code == KeyEvent.VK_SLASH) {
+                gp.onlineButtons |= Protocol.BTN_BLOCK;
+            }
+            if (code == KeyEvent.VK_1) {
+                gp.onlineSendEmote(Protocol.EMOTE_YAY);
+            } else if (code == KeyEvent.VK_2) {
+                gp.onlineSendEmote(Protocol.EMOTE_AW);
+            } else if (code == KeyEvent.VK_3) {
+                gp.onlineSendEmote(Protocol.EMOTE_THANKS);
+            } else if (code == KeyEvent.VK_4) {
+                gp.onlineSendEmote(Protocol.EMOTE_HAHAHA);
+            } else if (code == KeyEvent.VK_ESCAPE) {
+                gp.onlineSurrender();
+            }
+            return;
+        }
+
         var p1 = gp.player1.controls;
         var p2 = gp.player2.controls;
 

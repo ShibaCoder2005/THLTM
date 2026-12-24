@@ -27,6 +27,14 @@ public class GameOverInputState implements InputState {
         }
 
         if (code == KeyEvent.VK_J || code == KeyEvent.VK_ENTER) {
+            if (gp.onlineMode) {
+                if (gp.ui.commandNum == 0) {
+                    gp.onlineRequestRematch();
+                } else if (gp.ui.commandNum == 1) {
+                    gp.onlineBackToLobby();
+                }
+                return;
+            }
             if (gp.ui.commandNum == 0) {
                 gp.retry();
                 gp.gameState = gp.playState;
