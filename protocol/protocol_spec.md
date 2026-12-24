@@ -25,9 +25,15 @@ Tài liệu này là bản tham chiếu đối chiếu 1–1 với [protocol.h](
 **Ràng buộc xử lý truyền dòng (STT 1):**
 - Mọi thao tác gửi/nhận đều đi qua `send_all()` / `recv_all()` (hoặc buffer non-blocking ở server).
 - Nếu `magic != 0xAA` hoặc `length > 65536` → coi là lỗi giao thức và đóng kết nối.
-- Payload của `OP_TCP_ROOM_LIST_RESP`: `uint16 count` + `count × tcp_room_info_t (40B)`.
-- Payload của `OP_TCP_LEADERBOARD_RESP`: `uint16 count` + `count × tcp_leaderboard_entry_t (48B)`.
-- Payload của `OP_TCP_CHAT_MSG`: `sender (32B)` + `uint16 msg_len` + `text (msg_len B, UTF-8, <= 256B)`. *(Lưu ý: `msg_len` quyết định số byte `text` gửi thực tế, không cần gửi đủ 256 byte rác nếu muốn tiết kiệm.)*
+- Payload của `OP_TCP_ROOM_LIST_RESP`: `uint16 count` (BE) + `count × tcp_room_info_t (40B)`.
+- Payload của `OP_TCP_ROOM_CREATE_RESP (0x13)`: `tcp_room_id_t (4B)`.
+- Payload của `OP_TCP_ROOM_JOIN_RESP (0x15)`: `0 byte` (ngay sau đó server gửi `OP_TCP_ROOM_UPDATE (120B)` cho cả P1 & P2).
+- Payload của `OP_TCP_ROOM_READY_REQ (0x18)`: `1 byte` (`0` = hủy Ready, `1` = Ready).
+- Payload `0 byte`: `OP_TCP_LOGOUT_REQ`, `OP_TCP_ROOM_LIST_REQ`, `OP_TCP_ROOM_LEAVE_REQ`, `OP_TCP_SURRENDER_REQ`, `OP_TCP_LEADERBOARD_REQ`.
+- Payload của `OP_TCP_LEADERBOARD_RESP (0x34)`: `uint16 count` (BE) + `count × tcp_leaderboard_entry_t (48B)`.
+- Payload của `OP_TCP_CHAT_MSG (0x35)`: cố định **`290B`** (`sizeof(tcp_chat_msg_t)`: `sender[32]` + `uint16 msg_len` BE + `text[256]`).
+  - Đang ở **Lobby** (`SESS_IN_LOBBY`): chỉ gửi/nhận chat Lobby (kèm **Ring Buffer 30 tin gần nhất trong RAM**, tự phát lại khi đăng nhập hoặc rời phòng về Lobby).
+  - Đang ở **Phòng** (`SESS_IN_ROOM`): chỉ gửi/nhận chat giữa 2 người trong phòng đó.
 
 ---
 
@@ -70,5 +76,12 @@ Tài liệu này là bản tham chiếu đối chiếu 1–1 với [protocol.h](
 ### 3.3. Các gói UDP phụ trợ
 - **`OP_UDP_HANDSHAKE` (`0B` payload):** Client gửi ngay sau `OP_TCP_GAME_START` để server học `sockaddr_in` dựa trên `session_token` trong header. Server trả `OP_UDP_HANDSHAKE_ACK` (`0B`).
 - **`OP_UDP_HEARTBEAT` (`0B` payload):** Client gửi mỗi `500ms` nếu không gửi `OP_UDP_INPUT` để tránh server tính timeout `3000ms`.
-- **`OP_UDP_EMOTE` (`1B` payload):** `emote_id (uint8)`.
+- **`OP_UDP_EMOTE` (`1B` payload):** `emote_id (uint8)`:
+  - `1` → `"(YAY!)"` · `2` → `"(AW...)"` · `3` → `"(THANKS~)"` · `4` → `"(HAHAHA)"` (vẽ chữ lớn trong khung chữ nhật trên đầu nhân vật).
 - **`OP_UDP_PING` / `OP_UDP_PONG` (`8B` payload):** `client_send_ms (uint64 BE)` để tính RTT = `now_ms - client_send_ms` phục vụ hiển thị Ping và đo P95/P99 (STT 15).
+
+## 4. Quy ước bổ sung đã chốt trong nhóm
+- **Auth SHA-256:** Client Java băm `SHA-256(password)` thành chuỗi 64 ký tự hex lowercase; Server C kiểm tra định dạng 64 ký tự hex lowercase và lưu/so sánh trực tiếp.
+- **Countdown & Sudden Death:** trong `countdown_sec = 3` giây đầu trận, server khóa di chuyển/tấn công; sau khi hết countdown mới chạy đồng hồ `99s` Sudden Death.
+- **Rematch sau trận:** sau `OP_TCP_GAME_OVER`, phòng giữ nguyên trạng thái (`ROOM_FULL`, reset `ready = 0`); màn kết quả có 2 nút **`Ready`** (đấu lại) và **`Back`** (gửi `OP_TCP_ROOM_LEAVE_REQ` về Lobby).
+- **Mốc Rank Tier (theo Elo):** `<900` Bronze · `900–1099` Silver · `1100–1299` Gold · `1300–1499` Platinum · `1500–1699` Diamond · `>=1700` Master.

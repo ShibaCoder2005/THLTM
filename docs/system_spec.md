@@ -81,7 +81,8 @@ flowchart TD
   - Tên phòng dài `3..31` byte, không rỗng, không trùng tên các phòng đang mở.
   - Chọn `map_id` (`0`: Classic Arena, `1`: Volcano Lava) và `mode_flags` (Standard / Sudden Death / Double Damage).
   - Host rời phòng khi đang chờ: tự động chuyển quyền hoặc giải phóng phòng ngay để không rò rỉ slot.
-- Danh sách phòng cập nhật qua TCP (`OP_TCP_ROOM_LIST_REQ/RESP`). Khi cả 2 bấm `Ready`, server sinh ngẫu nhiên `session_token (uint32_t)` và phát `OP_TCP_GAME_START` đếm ngược 3 giây.
+- Danh sách phòng cập nhật qua TCP (`OP_TCP_ROOM_LIST_REQ/RESP`). `OP_TCP_ROOM_CREATE_RESP` trả `tcp_room_id_t (4B)`, `OP_TCP_ROOM_JOIN_RESP` trả `0B` kèm `OP_TCP_ROOM_UPDATE`, `OP_TCP_ROOM_READY_REQ` gửi `1B (0/1)`. Khi cả 2 bấm `Ready`, server sinh ngẫu nhiên `session_token (uint32_t)` và phát `OP_TCP_GAME_START` đếm ngược 3 giây (khóa di chuyển/tấn công trong 3 giây countdown).
+- Sau `OP_TCP_GAME_OVER`, phòng giữ nguyên trạng thái để hỗ trợ **rematch**: màn kết quả có 2 nút **`Ready`** (đấu lại) và **`Back`** (rời phòng về Lobby).
 
 ### FR-04: Gameplay đối kháng 1v1 thời gian thực qua UDP *(STT 7: 5–8đ · STT 8)*
 - **Mô hình tập trung (Authoritative Server):** trả lời dứt điểm ghi chú GV (*"tập trung hoặc p2p"*) — Server C mô phỏng toàn bộ trận đấu ở **60Hz** dựa trên cùng file bản đồ `20 × 12` ô.
@@ -102,13 +103,14 @@ flowchart TD
 
 ### FR-07: Điểm Elo, Lịch sử trận & Leaderboard *(STT 11: 1đ · STT 12: 1đ)*
 - Lưu lịch sử trận đấu (`matches`) và cập nhật điểm **Elo** (`K = 32`, khởi điểm `1000`, tối thiểu `0`) vào SQLite sau mỗi trận.
-- API `OP_TCP_LEADERBOARD_REQ/RESP` trả Top 10 người chơi cao điểm nhất; Client hiển thị bảng xếp hạng kèm cấp bậc Rank (Đồng/Bạc/Vàng...).
+- API `OP_TCP_LEADERBOARD_REQ/RESP` trả `uint16 count (BE)` kèm Top 10 người chơi cao điểm nhất; Client hiển thị bảng xếp hạng kèm cấp bậc Rank: `<900` Bronze, `900–1099` Silver, `1100–1299` Gold, `1300–1499` Platinum, `1500–1699` Diamond, `>=1700` Master.
 
 ### FR-08: Giao diện đồ họa (UI/UX) *(STT 13: 3đ)*
 - Kế thừa đồ họa sprite/font/sound của `BKPvP Arena`, bổ sung màn hình: Login/Register, Lobby, Room List, Waiting Room, Leaderboard, Game Over + nút Đầu hàng/Rời phòng.
 
 ### FR-09: Chat TCP, Emoji UDP, Ping RTT & ASAN *(STT 14: 1đ · STT 15: 1đ · STT 16: 1đ)*
-- Chat sảnh chờ qua TCP (`OP_TCP_CHAT_MSG`); biểu cảm nhanh trong trận qua UDP (`OP_UDP_EMOTE` / `emote_id`).
+- Chat TCP cố định `290B` (`OP_TCP_CHAT_MSG`, không cần trường `channel`): đang ở Lobby chỉ gửi/nhận chat Lobby kèm **Ring Buffer 30 tin gần nhất trong RAM** (phát lại khi đăng nhập hoặc rời phòng về Lobby); đang ở Phòng chỉ gửi/nhận chat giữa 2 người trong phòng.
+- Biểu cảm nhanh trong trận qua UDP (`OP_UDP_EMOTE` / `emote_id`): `1 = "(YAY!)"`, `2 = "(AW...)"`, `3 = "(THANKS~)"`, `4 = "(HAHAHA)"` (vẽ chữ lớn trong khung chữ nhật trên đầu nhân vật).
 - Hiển thị Ping ms góc màn hình bằng `OP_UDP_PING`/`OP_UDP_PONG` và script đo phân vị **P95/P99** (`tests/test_ping_jitter.py`).
 - Đảm bảo **0 memory leak / 0 UB** khi chạy server với `AddressSanitizer` (`make asan`).
 
