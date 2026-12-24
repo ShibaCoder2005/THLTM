@@ -55,7 +55,10 @@ const char *elo_rank_tier(int rating) {
     if (rating < 1500) {
         return "Platinum";
     }
-    return "Diamond";
+    if (rating < 1700) {
+        return "Diamond";
+    }
+    return "Master";
 }
 
 void elo_pack_update(int32_t old_elo, int32_t new_elo, int32_t delta,
