@@ -1,17 +1,30 @@
-CC       = gcc
-INCLUDES = -I../protocol -Iinclude
-CFLAGS   = -Wall -Wextra -Werror -std=c99 -D_DEFAULT_SOURCE -D_GNU_SOURCE -O2 $(INCLUDES)
-LDLIBS   = -lsqlite3 -lcrypto
+CC          = gcc
+INCLUDES    = -I../protocol -Iinclude
+CFLAGS      = -Wall -Wextra -Werror -std=c99 -D_DEFAULT_SOURCE -D_GNU_SOURCE -O2 $(INCLUDES)
+ASAN_FLAGS  = -Wall -Wextra -Werror -std=c99 -D_DEFAULT_SOURCE -D_GNU_SOURCE -g -O1 -fsanitize=address,undefined -fno-omit-frame-pointer $(INCLUDES)
+LDLIBS      = -lcrypto -lm
 
-TARGET   = server
-SRCS     = $(wildcard src/*.c)
-OBJS     = $(SRCS:.c=.o)
+HAS_SQLITE3 := $(shell [ -f /usr/include/sqlite3.h ] && echo 1 || echo 0)
+ifeq ($(HAS_SQLITE3),1)
+CFLAGS     += -DHAVE_SQLITE3
+ASAN_FLAGS += -DHAVE_SQLITE3
+LDLIBS     += -lsqlite3
+endif
+
+TARGET      = server
+SRCS        = $(wildcard src/*.c)
+LIB_SRCS    = $(filter-out src/main.c, $(SRCS))
+OBJS        = $(SRCS:.c=.o)
+
+TEST_SRC    = ../tests/test_unit_server.c
+TEST_BIN    = test_unit_server
+TEST_ASAN   = test_unit_server_asan
 
 all: $(TARGET)
 
 $(TARGET): $(OBJS)
-	@if [ -z "$(SRCS)" ]; then \
-		echo "No C source files in server/src/ yet."; \
+	@if [ ! -f src/main.c ]; then \
+		echo "No src/main.c yet; compiled library objects only. Run 'make test' or 'make test-asan'."; \
 		exit 0; \
 	fi
 	$(CC) $(CFLAGS) -o $@ $(OBJS) $(LDLIBS)
@@ -19,15 +32,23 @@ $(TARGET): $(OBJS)
 src/%.o: src/%.c
 	$(CC) $(CFLAGS) -c $< -o $@
 
-asan: CFLAGS = -Wall -Wextra -Werror -std=c99 -D_DEFAULT_SOURCE -D_GNU_SOURCE -g -O1 -fsanitize=address,undefined -fno-omit-frame-pointer $(INCLUDES)
+asan: CFLAGS = $(ASAN_FLAGS)
 asan: clean $(TARGET)
 
+test: $(TEST_SRC) $(LIB_SRCS)
+	$(CC) $(CFLAGS) -o $(TEST_BIN) $(TEST_SRC) $(LIB_SRCS) $(LDLIBS)
+	./$(TEST_BIN)
+
+test-asan: $(TEST_SRC) $(LIB_SRCS)
+	$(CC) $(ASAN_FLAGS) -o $(TEST_ASAN) $(TEST_SRC) $(LIB_SRCS) $(LDLIBS)
+	ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 ./$(TEST_ASAN)
+
 check-proto:
-	$(CC) -Wall -Wextra -Werror -std=c99 -I../protocol -fsyntax-only -x c - <<< '#include "protocol.h"'
+	printf '#include "protocol.h"\n' | $(CC) -Wall -Wextra -Werror -std=c99 -I../protocol -fsyntax-only -x c -
 	@echo "protocol.h check OK"
 
 clean:
-	rm -f $(OBJS) $(TARGET) server_asan
+	rm -f $(OBJS) $(TARGET) server_asan $(TEST_BIN) $(TEST_ASAN)
 	rm -rf data/*.db data/*.db-*
 
-.PHONY: all asan check-proto clean
+.PHONY: all asan test test-asan check-proto clean
