@@ -81,13 +81,11 @@ void    room_set_player_elo(room_manager_t *mgr, uint32_t user_id, int32_t elo);
 
 uint8_t room_end_battle(room_manager_t *mgr, uint32_t room_id);
 
-uint8_t room_build_update(const room_manager_t *mgr,
+uint8_t room_build_update(room_manager_t *mgr,
                           uint32_t room_id,
                           tcp_room_update_t *out_net);
 
 room_t *room_find_by_id(room_manager_t *mgr, uint32_t room_id);
 room_t *room_find_by_user(room_manager_t *mgr, uint32_t user_id);
-room_t *room_find_by_token(room_manager_t *mgr, uint32_t session_token);
-size_t  room_active_count(const room_manager_t *mgr);
 
 #endif /* THLTM_ROOM_H */

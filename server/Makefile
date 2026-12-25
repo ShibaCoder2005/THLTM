@@ -2,14 +2,7 @@ CC          = gcc
 INCLUDES    = -I../protocol -Iinclude
 CFLAGS      = -Wall -Wextra -Werror -std=c99 -D_DEFAULT_SOURCE -D_GNU_SOURCE -O2 $(INCLUDES)
 ASAN_FLAGS  = -Wall -Wextra -Werror -std=c99 -D_DEFAULT_SOURCE -D_GNU_SOURCE -g -O1 -fsanitize=address,undefined -fno-omit-frame-pointer $(INCLUDES)
-LDLIBS      = -lcrypto -lm
-
-HAS_SQLITE3 := $(shell [ -f /usr/include/sqlite3.h ] && echo 1 || echo 0)
-ifeq ($(HAS_SQLITE3),1)
-CFLAGS     += -DHAVE_SQLITE3
-ASAN_FLAGS += -DHAVE_SQLITE3
-LDLIBS     += -lsqlite3
-endif
+LDLIBS      = -lsqlite3 -lm
 
 TARGET      = server
 SRCS        = $(wildcard src/*.c)

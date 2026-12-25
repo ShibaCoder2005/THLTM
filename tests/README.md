@@ -2,7 +2,7 @@
 
 Thư mục chứa các kịch bản kiểm thử cho **BKPvP Arena (THLTM - Nhóm 2)**:
 
-1. **`test_unit_server.c` (đã triển khai):** kiểm thử độc lập các module `utils`, `net_tcp` (fragmented/coalesced stream, sai `magic`/quá `MAX_TCP_PAYLOAD`, `realloc`), `room` (tối đa 20 phòng, chống trùng tên, chuyển quyền Host, Ready → `GAME_START`), `map_mode` (nạp `arena.txt`/`volcano.txt`, dung nham `-2 HP / 30 tick`, Sudden Death `99s`, x2 sát thương), và `elo` (công thức `K=32`, floor `0`, rank tier; tự động test thêm SQLite3 khi có `libsqlite3-dev`).
+1. **`test_unit_server.c` (đã triển khai):** kiểm thử độc lập các module `utils`, `net_tcp` (fragmented/coalesced stream, sai `magic`/quá `MAX_TCP_PAYLOAD`, bộ đệm đầy), `room` (tối đa 20 phòng, chống trùng tên, chuyển quyền Host, Ready → `GAME_START`), `map_mode` (map tích hợp khớp `arena.txt`/`volcano.txt`, dung nham `-2 HP / 30 tick`, Sudden Death `99s`, x2 sát thương), và `elo` (công thức `K=32`, floor `0`; đăng ký/đăng nhập, ghi trận và leaderboard trên SQLite3).
 2. **`test_ping_jitter.py` (đã triển khai — STT 15):** gửi liên tục `OP_UDP_PING (0x46)` và đo phân vị độ trễ RTT (**Min / Avg / P50 / P95 / P99 / Max / Jitter / Loss%**) theo đúng `protocol.h`.
 3. **Kiểm tra AddressSanitizer (STT 16):** biên dịch với `-fsanitize=address,undefined` và `ASAN_OPTIONS=detect_leaks=1:halt_on_error=1` để xác nhận **0 memory leak / 0 undefined behavior**.
 4. **`test_stress_rooms.sh` (dự kiến — sau khi tích hợp `main.c`):** mở đồng thời nhiều kết nối TCP/UDP tạo đủ 20 phòng và từ chối phòng thứ 21.

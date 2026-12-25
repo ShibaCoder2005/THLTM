@@ -1,6 +1,5 @@
 #include "map_mode.h"
 
-#include <stdio.h>
 #include <string.h>
 
 static const uint8_t BUILTIN_CLASSIC_ARENA[ARENA_ROWS][ARENA_COLS] = {
@@ -34,9 +33,6 @@ static const uint8_t BUILTIN_VOLCANO_LAVA[ARENA_ROWS][ARENA_COLS] = {
 };
 
 void map_load_builtin(arena_map_t *map, uint8_t map_id) {
-    if (map == NULL) {
-        return;
-    }
     map->map_id = (map_id == MAP_VOLCANO_LAVA) ? MAP_VOLCANO_LAVA : MAP_ARENA_CLASSIC;
     if (map->map_id == MAP_VOLCANO_LAVA) {
         memcpy(map->tiles, BUILTIN_VOLCANO_LAVA, sizeof(map->tiles));
@@ -45,40 +41,10 @@ void map_load_builtin(arena_map_t *map, uint8_t map_id) {
     }
 }
 
-int map_load_file(arena_map_t *map, uint8_t map_id, const char *filepath) {
-    FILE *fp;
-    int r, c;
-    uint8_t tmp[ARENA_ROWS][ARENA_COLS];
-
-    if (map == NULL || filepath == NULL) {
-        return -1;
-    }
-    fp = fopen(filepath, "r");
-    if (fp == NULL) {
-        return -1;
-    }
-
-    for (r = 0; r < ARENA_ROWS; r++) {
-        for (c = 0; c < ARENA_COLS; c++) {
-            int val = 0;
-            if (fscanf(fp, "%d", &val) != 1 || val < 0 || val > 255) {
-                fclose(fp);
-                return -1;
-            }
-            tmp[r][c] = (uint8_t)val;
-        }
-    }
-    fclose(fp);
-
-    map->map_id = map_id;
-    memcpy(map->tiles, tmp, sizeof(tmp));
-    return 0;
-}
-
 int map_is_solid_tile(const arena_map_t *map, int col, int row) {
     uint8_t id;
 
-    if (map == NULL || col < 0 || col >= ARENA_COLS || row < 0 || row >= ARENA_ROWS) {
+    if (col < 0 || col >= ARENA_COLS || row < 0 || row >= ARENA_ROWS) {
         return 1;
     }
     id = map->tiles[row][col];
@@ -86,7 +52,7 @@ int map_is_solid_tile(const arena_map_t *map, int col, int row) {
 }
 
 int map_is_lava_tile(const arena_map_t *map, int col, int row) {
-    if (map == NULL || col < 0 || col >= ARENA_COLS || row < 0 || row >= ARENA_ROWS) {
+    if (col < 0 || col >= ARENA_COLS || row < 0 || row >= ARENA_ROWS) {
         return 0;
     }
     return (map->tiles[row][col] == (uint8_t)TILE_LAVA_ID) ? 1 : 0;
@@ -110,32 +76,23 @@ int map_fighter_collides_solid(const arena_map_t *map, int pos_x, int pos_y) {
     int lc, rc, tr, br;
 
     fighter_solid_bounds(pos_x, pos_y, &lc, &rc, &tr, &br);
-    if (map_is_solid_tile(map, lc, tr) ||
+    return map_is_solid_tile(map, lc, tr) ||
         map_is_solid_tile(map, rc, tr) ||
         map_is_solid_tile(map, lc, br) ||
-        map_is_solid_tile(map, rc, br)) {
-        return 1;
-    }
-    return 0;
+        map_is_solid_tile(map, rc, br);
 }
 
 int map_fighter_on_lava(const arena_map_t *map, int pos_x, int pos_y) {
     int lc, rc, tr, br;
 
     fighter_solid_bounds(pos_x, pos_y, &lc, &rc, &tr, &br);
-    if (map_is_lava_tile(map, lc, tr) ||
+    return map_is_lava_tile(map, lc, tr) ||
         map_is_lava_tile(map, rc, tr) ||
         map_is_lava_tile(map, lc, br) ||
-        map_is_lava_tile(map, rc, br)) {
-        return 1;
-    }
-    return 0;
+        map_is_lava_tile(map, rc, br);
 }
 
 int mode_scale_damage(int base_damage, uint8_t mode_flags) {
-    if (base_damage <= 0) {
-        return 0;
-    }
     return ((mode_flags & MODE_DOUBLE_DAMAGE) != 0) ? (base_damage * 2) : base_damage;
 }
 
@@ -145,9 +102,6 @@ int mode_tick_lava(const arena_map_t *map,
                    uint8_t *hp,
                    uint8_t *state_flags,
                    lava_burn_state_t *burn) {
-    if (map == NULL || hp == NULL || state_flags == NULL || burn == NULL) {
-        return 0;
-    }
     if (map->map_id != MAP_VOLCANO_LAVA || !map_fighter_on_lava(map, pos_x, pos_y)) {
         *state_flags &= (uint8_t)(~FSTATE_BURNING);
         burn->ticks_on_lava = 0;

@@ -53,12 +53,12 @@ void sess_mgr_init(session_manager_t *sm);
 void sess_mgr_free_all(session_manager_t *sm);
 
 client_session_t *sess_add(session_manager_t *sm, int fd);
-void              sess_remove(session_manager_t *sm, client_session_t *s);
+void              sess_remove(client_session_t *s);
 client_session_t *sess_find_by_fd(session_manager_t *sm, int fd);
 client_session_t *sess_find_by_user(session_manager_t *sm, uint32_t user_id);
 
-uint8_t auth_handle_register(db_t *db, const tcp_auth_req_t *req);
-uint8_t auth_handle_login(session_manager_t *sm, db_t *db, client_session_t *s,
+uint8_t auth_handle_register(sqlite3 *db, const tcp_auth_req_t *req);
+uint8_t auth_handle_login(session_manager_t *sm, sqlite3 *db, client_session_t *s,
                           const tcp_auth_req_t *req, tcp_login_resp_t *out_net);
 void    auth_handle_logout(client_session_t *s);
 

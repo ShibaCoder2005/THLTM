@@ -11,6 +11,7 @@
 #include <arpa/inet.h>
 #include <errno.h>
 #include <netinet/in.h>
+#include <netinet/tcp.h>
 #include <signal.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -18,6 +19,7 @@
 #include <string.h>
 #include <sys/epoll.h>
 #include <sys/socket.h>
+#include <time.h>
 #include <unistd.h>
 
 #include "auth.h"
@@ -44,7 +46,7 @@ typedef struct {
     int               udp_fd;
     uint16_t          udp_port;
     uint8_t           countdown_sec;
-    db_t              db;
+    sqlite3          *db;
     session_manager_t sm;
     room_manager_t    rm;
     battle_manager_t  bm;
@@ -57,75 +59,40 @@ static void on_signal(int sig) {
     g_running = 0;
 }
 
-static int create_tcp_listener(uint16_t port) {
-    int fd;
-    int reuse = 1;
-    struct sockaddr_in addr;
-
-    fd = socket(AF_INET, SOCK_STREAM, 0);
-    if (fd < 0) {
-        return -1;
-    }
-    setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &reuse, sizeof(reuse));
-    if (net_set_nonblocking(fd) != 0) {
-        close(fd);
-        return -1;
-    }
-
-    memset(&addr, 0, sizeof(addr));
-    addr.sin_family = AF_INET;
-    addr.sin_addr.s_addr = htonl(INADDR_ANY);
-    addr.sin_port = htons(port);
-
-    if (bind(fd, (struct sockaddr *)&addr, sizeof(addr)) != 0 ||
-        listen(fd, 64) != 0) {
-        close(fd);
-        return -1;
-    }
-    return fd;
-}
-
 static void sync_epoll_events(server_ctx_t *ctx, client_session_t *s) {
     struct epoll_event ev;
-    if (s == NULL || !s->active || s->fd < 0) {
-        return;
-    }
+
     memset(&ev, 0, sizeof(ev));
     ev.data.fd = s->fd;
-    ev.events = EPOLLIN | (tcp_conn_has_pending_write(&s->conn) ? EPOLLOUT : 0);
+    ev.events = EPOLLIN | (s->conn.wlen > 0 ? EPOLLOUT : 0);
     epoll_ctl(ctx->epoll_fd, EPOLL_CTL_MOD, s->fd, &ev);
 }
 
+/* s == NULL (nguoi choi da offline): bo qua */
 static void queue_to_session(server_ctx_t *ctx, client_session_t *s,
                              uint8_t opcode, uint8_t status,
                              const void *payload, uint32_t payload_len) {
-    if (s == NULL || !s->active) {
+    if (s == NULL) {
         return;
     }
     tcp_conn_queue_frame(&s->conn, opcode, status, s->seq_out++, payload, payload_len);
     sync_epoll_events(ctx, s);
 }
 
-static void send_room_update(server_ctx_t *ctx, uint32_t room_id) {
-    room_t *r = room_find_by_id(&ctx->rm, room_id);
-    tcp_room_update_t upd;
-    client_session_t *s1, *s2;
-
-    if (r == NULL) {
-        return;
-    }
-    if (room_build_update(&ctx->rm, room_id, &upd) != STATUS_OK) {
-        return;
-    }
-    s1 = sess_find_by_user(&ctx->sm, r->p1.user_id);
-    if (s1 != NULL) {
-        queue_to_session(ctx, s1, OP_TCP_ROOM_UPDATE, STATUS_OK, &upd, sizeof(upd));
-    }
+/* Gui cung 1 frame cho moi thanh vien trong phong */
+static void send_to_room(server_ctx_t *ctx, const room_t *r, uint8_t opcode,
+                         const void *payload, uint32_t len) {
+    queue_to_session(ctx, sess_find_by_user(&ctx->sm, r->p1.user_id), opcode, STATUS_OK, payload, len);
     if (r->has_p2) {
-        s2 = sess_find_by_user(&ctx->sm, r->p2.user_id);
-        if (s2 != NULL) {
-            queue_to_session(ctx, s2, OP_TCP_ROOM_UPDATE, STATUS_OK, &upd, sizeof(upd));
-        }
+        queue_to_session(ctx, sess_find_by_user(&ctx->sm, r->p2.user_id), opcode, STATUS_OK, payload, len);
+    }
+}
+
+static void send_room_update(server_ctx_t *ctx, uint32_t room_id) {
+    tcp_room_update_t upd;
+
+    if (room_build_update(&ctx->rm, room_id, &upd) == STATUS_OK) {
+        send_to_room(ctx, room_find_by_id(&ctx->rm, room_id), OP_TCP_ROOM_UPDATE, &upd, sizeof(upd));
     }
 }
 
@@ -149,7 +116,7 @@ static void finish_battle(server_ctx_t *ctx, battle_session_t *b, uint32_t skip_
     rec.mode_flags = b->mode_flags;
     rec.end_reason = b->end_reason;
 
-    if (db_record_match(&ctx->db, &rec, &u1_host, &u2_host) == 0) {
+    if (elo_db_record_match(ctx->db, &rec, &u1_host, &u2_host) == 0) {
         elo_pack_update(u1_host.old_elo, u1_host.new_elo, u1_host.delta, &u1_net);
         elo_pack_update(u2_host.old_elo, u2_host.new_elo, u2_host.delta, &u2_net);
         /* De ROOM_UPDATE sau tran hien dung Elo moi khi rematch */
@@ -194,7 +161,7 @@ static void finish_battle(server_ctx_t *ctx, battle_session_t *b, uint32_t skip_
 
     /* Giu phong o ROOM_FULL (reset ready=0) de ho tro rematch */
     room_end_battle(&ctx->rm, room_id);
-    battle_remove(&ctx->bm, b);
+    battle_remove(b);
     send_room_update(ctx, room_id);
 }
 
@@ -204,9 +171,6 @@ static void handle_user_leave_room(server_ctx_t *ctx, client_session_t *s, int s
     int destroyed = 0;
     battle_session_t *b;
 
-    if (s == NULL || s->user_id == 0) {
-        return;
-    }
     b = battle_find_by_user(&ctx->bm, s->user_id);
     if (b != NULL) {
         battle_forfeit_user(&ctx->bm, s->user_id, END_REASON_SURRENDER);
@@ -215,13 +179,11 @@ static void handle_user_leave_room(server_ctx_t *ctx, client_session_t *s, int s
 
     if (room_leave(&ctx->rm, s->user_id, &left_room_id, &destroyed, &rem_uid) == STATUS_OK) {
         s->room_id = 0;
-        if (s->state != SESS_UNAUTH) {
-            s->state = SESS_IN_LOBBY;
-        }
-        if (!destroyed && left_room_id != 0) {
+        s->state = SESS_IN_LOBBY;
+        if (!destroyed) {
             send_room_update(ctx, left_room_id);
         }
-        if (send_lobby_replay && s->state == SESS_IN_LOBBY) {
+        if (send_lobby_replay) {
             lobby_chat_replay(&ctx->sm.lobby_chat, s);
             sync_epoll_events(ctx, s);
         }
@@ -229,9 +191,6 @@ static void handle_user_leave_room(server_ctx_t *ctx, client_session_t *s, int s
 }
 
 static void disconnect_client(server_ctx_t *ctx, client_session_t *s) {
-    if (s == NULL || !s->active) {
-        return;
-    }
     if (s->user_id != 0) {
         battle_session_t *b = battle_find_by_user(&ctx->bm, s->user_id);
         uint32_t left_room_id = 0;
@@ -242,14 +201,12 @@ static void disconnect_client(server_ctx_t *ctx, client_session_t *s) {
             battle_forfeit_user(&ctx->bm, s->user_id, END_REASON_DISCONNECT);
             finish_battle(ctx, b, s->user_id);
         }
-        if (room_leave(&ctx->rm, s->user_id, &left_room_id, &destroyed, &rem_uid) == STATUS_OK) {
-            if (!destroyed && left_room_id != 0) {
-                send_room_update(ctx, left_room_id);
-            }
+        if (room_leave(&ctx->rm, s->user_id, &left_room_id, &destroyed, &rem_uid) == STATUS_OK && !destroyed) {
+            send_room_update(ctx, left_room_id);
         }
     }
     epoll_ctl(ctx->epoll_fd, EPOLL_CTL_DEL, s->fd, NULL);
-    sess_remove(&ctx->sm, s);
+    sess_remove(s);
 }
 
 static void handle_chat_msg(server_ctx_t *ctx, client_session_t *s,
@@ -277,16 +234,7 @@ static void handle_chat_msg(server_ctx_t *ctx, client_session_t *s,
     r = room_find_by_user(&ctx->rm, s->user_id);
     if (r != NULL) {
         /* Chat trong phong: chi gui cho 2 thanh vien phong */
-        client_session_t *s1 = sess_find_by_user(&ctx->sm, r->p1.user_id);
-        if (s1 != NULL) {
-            queue_to_session(ctx, s1, OP_TCP_CHAT_MSG, STATUS_OK, &msg, sizeof(msg));
-        }
-        if (r->has_p2) {
-            client_session_t *s2 = sess_find_by_user(&ctx->sm, r->p2.user_id);
-            if (s2 != NULL) {
-                queue_to_session(ctx, s2, OP_TCP_CHAT_MSG, STATUS_OK, &msg, sizeof(msg));
-            }
-        }
+        send_to_room(ctx, r, OP_TCP_CHAT_MSG, &msg, sizeof(msg));
         return;
     }
 
@@ -319,7 +267,7 @@ static void dispatch_tcp_frame(server_ctx_t *ctx, client_session_t *s,
             return;
         }
         memcpy(&req, payload, sizeof(req));
-        status = auth_handle_register(&ctx->db, &req);
+        status = auth_handle_register(ctx->db, &req);
         queue_to_session(ctx, s, OP_TCP_REGISTER_RESP, status, NULL, 0);
         return;
     }
@@ -331,7 +279,7 @@ static void dispatch_tcp_frame(server_ctx_t *ctx, client_session_t *s,
             return;
         }
         memcpy(&req, payload, sizeof(req));
-        status = auth_handle_login(&ctx->sm, &ctx->db, s, &req, &resp);
+        status = auth_handle_login(&ctx->sm, ctx->db, s, &req, &resp);
         if (status == STATUS_OK) {
             queue_to_session(ctx, s, OP_TCP_LOGIN_RESP, STATUS_OK, &resp, sizeof(resp));
             lobby_chat_replay(&ctx->sm.lobby_chat, s);
@@ -343,7 +291,7 @@ static void dispatch_tcp_frame(server_ctx_t *ctx, client_session_t *s,
     }
 
     /* Cac lenh ben duoi yeu cau da dang nhap */
-    if (s->state == SESS_UNAUTH || s->user_id == 0) {
+    if (s->state == SESS_UNAUTH) {
         queue_to_session(ctx, s, hdr->opcode, STATUS_ERR_UNAUTHORIZED, NULL, 0);
         return;
     }
@@ -481,7 +429,7 @@ static void dispatch_tcp_frame(server_ctx_t *ctx, client_session_t *s,
             size_t count = 0;
             uint16_t count_net;
 
-            if (db_get_leaderboard(&ctx->db, entries, MAX_LEADERBOARD_ITEMS, &count) != 0) {
+            if (elo_db_get_leaderboard(ctx->db, entries, MAX_LEADERBOARD_ITEMS, &count) != 0) {
                 queue_to_session(ctx, s, OP_TCP_LEADERBOARD_RESP, STATUS_ERR_INTERNAL, NULL, 0);
                 break;
             }
@@ -506,37 +454,23 @@ static void dispatch_tcp_frame(server_ctx_t *ctx, client_session_t *s,
 }
 
 static void accept_clients(server_ctx_t *ctx) {
-    for (;;) {
-        struct sockaddr_in addr;
-        socklen_t alen = sizeof(addr);
-        int cfd = accept(ctx->listen_fd, (struct sockaddr *)&addr, &alen);
-        client_session_t *s;
+    int cfd;
+
+    while ((cfd = accept4(ctx->listen_fd, NULL, NULL, SOCK_NONBLOCK)) >= 0) {
+        client_session_t *s = sess_add(&ctx->sm, cfd);
         struct epoll_event ev;
+        int one = 1;
 
-        if (cfd < 0) {
-            if (errno == EINTR) {
-                continue;
-            }
-            if (errno == EAGAIN || errno == EWOULDBLOCK) {
-                break;
-            }
-            break;
-        }
-
-        net_set_nonblocking(cfd);
-        net_set_tcp_nodelay(cfd);
-
-        s = sess_add(&ctx->sm, cfd);
         if (s == NULL) {
             close(cfd);
             continue;
         }
-
+        setsockopt(cfd, IPPROTO_TCP, TCP_NODELAY, &one, sizeof(one));
         memset(&ev, 0, sizeof(ev));
         ev.data.fd = cfd;
         ev.events = EPOLLIN;
         if (epoll_ctl(ctx->epoll_fd, EPOLL_CTL_ADD, cfd, &ev) != 0) {
-            sess_remove(&ctx->sm, s);
+            sess_remove(s);
         }
     }
 }
@@ -552,12 +486,6 @@ static void drain_udp(server_ctx_t *ctx, uint64_t now_ms) {
         udp_header_t hdr;
 
         if (n < 0) {
-            if (errno == EINTR) {
-                continue;
-            }
-            if (errno == EAGAIN || errno == EWOULDBLOCK) {
-                break;
-            }
             break;
         }
         if (n < (ssize_t)UDP_HEADER_LEN) {
@@ -572,9 +500,9 @@ static void drain_udp(server_ctx_t *ctx, uint64_t now_ms) {
         hdr.session_token = ntohl(hdr.session_token);
 
         if (hdr.opcode == OP_UDP_PING && (size_t)n == UDP_HEADER_LEN + sizeof(udp_ping_pkt_t)) {
-            udp_ping_pkt_t ping;
-            memcpy(&ping, buf + UDP_HEADER_LEN, sizeof(ping));
-            net_udp_send_pong(ctx->udp_fd, &src, hdr.seq, hdr.session_token, &ping);
+            /* Giu nguyen seq, token va client_send_ms de client do RTT */
+            net_udp_send_packet(ctx->udp_fd, &src, OP_UDP_PONG, hdr.seq, hdr.session_token,
+                                buf + UDP_HEADER_LEN, sizeof(udp_ping_pkt_t));
             continue;
         }
 
@@ -617,10 +545,9 @@ int main(int argc, char **argv) {
     uint16_t tcp_port = TCP_PORT_DEFAULT;
     uint16_t udp_port = UDP_PORT_DEFAULT;
     const char *db_path = "data/bkpvp.db";
-    const char *schema_path = "data/schema.sql";
     uint8_t countdown_sec = ROOM_DEFAULT_COUNTDOWN;
     int i;
-    server_ctx_t ctx;
+    static server_ctx_t ctx;   /* static: bo dem TCP cua 64 phien qua lon cho stack */
     struct epoll_event ev;
     struct epoll_event events[MAX_EPOLL_EVENTS];
     uint8_t payload_buf[MAX_TCP_PAYLOAD];
@@ -635,22 +562,16 @@ int main(int argc, char **argv) {
             udp_port = (uint16_t)atoi(argv[++i]);
         } else if (strcmp(argv[i], "--db") == 0 && i + 1 < argc) {
             db_path = argv[++i];
-        } else if (strcmp(argv[i], "--schema") == 0 && i + 1 < argc) {
-            schema_path = argv[++i];
         } else if (strcmp(argv[i], "--countdown") == 0 && i + 1 < argc) {
             int val = atoi(argv[++i]);
             countdown_sec = (val >= 0 && val <= 10) ? (uint8_t)val : ROOM_DEFAULT_COUNTDOWN;
         }
     }
 
-    net_ignore_sigpipe();
+    srand((unsigned)time(NULL));
     signal(SIGINT, on_signal);
     signal(SIGTERM, on_signal);
 
-    memset(&ctx, 0, sizeof(ctx));
-    ctx.epoll_fd = -1;
-    ctx.listen_fd = -1;
-    ctx.udp_fd = -1;
     ctx.udp_port = udp_port;
     ctx.countdown_sec = countdown_sec;
 
@@ -658,21 +579,17 @@ int main(int argc, char **argv) {
     room_mgr_init(&ctx.rm);
     battle_mgr_init(&ctx.bm);
 
-    if (db_open(&ctx.db, db_path, schema_path) != 0) {
-        fprintf(stderr, "Failed to open DB (%s / %s)\n", db_path, schema_path);
+    if (db_open(&ctx.db, db_path) != 0) {
+        fprintf(stderr, "Failed to open DB (%s)\n", db_path);
         return 1;
     }
 
-    ctx.listen_fd = create_tcp_listener(tcp_port);
-    ctx.udp_fd = net_udp_bind(udp_port);
+    ctx.listen_fd = net_bind(SOCK_STREAM, tcp_port);
+    ctx.udp_fd = net_bind(SOCK_DGRAM, udp_port);
     ctx.epoll_fd = epoll_create1(0);
-    if (ctx.listen_fd < 0 || ctx.udp_fd < 0 || ctx.epoll_fd < 0) {
+    if (ctx.udp_fd < 0 || ctx.epoll_fd < 0 || listen(ctx.listen_fd, 64) != 0) {
         fprintf(stderr, "Failed to initialize sockets/epoll (tcp=%u, udp=%u)\n",
                 (unsigned)tcp_port, (unsigned)udp_port);
-        if (ctx.listen_fd >= 0) close(ctx.listen_fd);
-        if (ctx.udp_fd >= 0) close(ctx.udp_fd);
-        if (ctx.epoll_fd >= 0) close(ctx.epoll_fd);
-        db_close(&ctx.db);
         return 1;
     }
 
@@ -731,7 +648,7 @@ int main(int argc, char **argv) {
                 }
                 if ((evf & EPOLLIN) != 0) {
                     tcp_io_result_t rd = tcp_conn_read(&s->conn);
-                    if (rd == TCP_IO_EOF || rd == TCP_IO_ERR || rd == TCP_IO_PROTO_ERR) {
+                    if (rd == TCP_IO_EOF || rd == TCP_IO_ERR) {
                         disconnect_client(&ctx, s);
                         continue;
                     }
@@ -748,13 +665,12 @@ int main(int argc, char **argv) {
                         }
                         dispatch_tcp_frame(&ctx, s, &hdr, payload_buf, now_ms);
                     }
-                    if (s == NULL || !s->active) {
+                    if (s == NULL) {
                         continue;
                     }
                 }
-                if ((evf & EPOLLOUT) != 0 && s->active) {
-                    tcp_io_result_t wr = tcp_conn_flush(&s->conn);
-                    if (wr == TCP_IO_ERR) {
+                if ((evf & EPOLLOUT) != 0) {
+                    if (tcp_conn_flush(&s->conn) == TCP_IO_ERR) {
                         disconnect_client(&ctx, s);
                         continue;
                     }
@@ -781,6 +697,6 @@ int main(int argc, char **argv) {
     close(ctx.listen_fd);
     close(ctx.udp_fd);
     close(ctx.epoll_fd);
-    db_close(&ctx.db);
+    sqlite3_close(ctx.db);
     return 0;
 }
