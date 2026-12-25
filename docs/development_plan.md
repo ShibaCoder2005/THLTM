@@ -19,7 +19,7 @@ THLTM/
 │   ├── include/                # net_tcp.h, net_udp.h, auth.h, db.h, room.h, game_session.h, utils.h
 │   ├── src/                    # main.c và các module cài đặt
 │   └── data/
-│       └── schema.sql          # Bảng users, matches (SQLite3)
+│                               # bkpvp.db; bảng users, matches do db.c tạo
 ├── client/                     # BKPvP Arena (Java Swing) đã di chuyển nguyên bản
 │   ├── src/                    # Code gốc + gói mới src/net/
 │   ├── res/                    # Sprite, map (thêm volcano.txt), sound, font
@@ -52,7 +52,7 @@ flowchart LR
 | Giai đoạn | Mục tiêu chính | Nguyễn Anh Phong | Ma Ngọc Thắng | Nguyễn Thiện Nam | Mốc nghiệm thu |
 |---|---|---|---|---|---|
 | **GĐ 1** | Khung server, framing & codec Java | Khung `main.c` (`epoll` TCP 5500 + UDP 5501 non-blocking) | Chốt `protocol.h`, cài `net_tcp.c` (`send_all`/`recv_all`, header `0xAA`) | Viết `PacketCodec.java` (`BIG_ENDIAN`), tách điều khiển `player2` khỏi bàn phím | Java gửi `OP_TCP_PING` ↔ `PONG` và gửi 1 gói UDP tới port 5501 |
-| **GĐ 2** | Tài khoản, SQLite & Lobby | `db.c` (`schema.sql`), `auth.c` (SHA-256, chống login đúp) | Buffer đọc frame non-blocking trong `epoll`, sinh `session_token` | UI Login/Register & Lobby (tên, Elo, nút vào phòng/logout) | Đăng ký/đăng nhập 2 tài khoản, chặn đăng nhập đúp |
+| **GĐ 2** | Tài khoản, SQLite & Lobby | `db.c` (tạo bảng SQLite), `auth.c` (SHA-256, chống login đúp) | Buffer đọc frame non-blocking trong `epoll`, sinh `session_token` | UI Login/Register & Lobby (tên, Elo, nút vào phòng/logout) | Đăng ký/đăng nhập 2 tài khoản, chặn đăng nhập đúp |
 | **GĐ 3** | Phòng chơi & UDP Handshake | `net_udp.c` (`recvfrom` non-blocking, ánh xạ `token ↔ sockaddr_in`) | `room.c`: tối đa 20 phòng, chống trùng tên, Create/List/Join/Leave/Ready | UI Room List & Waiting Room, mở `DatagramSocket` gửi `OP_UDP_HANDSHAKE` | 2 client vào phòng, bấm Ready → bắt tay UDP thành công |
 | **GĐ 4** | Gameplay 60Hz Authoritative *(trọng tâm)* | Game loop 60Hz (`CLOCK_MONOTONIC`), mô phỏng di chuyển/hitbox/4 projectile | Lọc `seq` trễ (`int16_t` diff), hỗ trợ sticky input latch & kiểm chứng rớt gói | Gửi 1B `BTN_*`, nhận `OP_UDP_SNAPSHOT (64B)`, nội suy LERP + vẽ 4 đạn | Đấu 1v1 mượt qua UDP, chém phá đạn, đỡ đòn, trừ HP chính xác |
 | **GĐ 5** | Disconnect, Map 2, Mode & Elo | Heartbeat timeout `3s`, xử lý TCP drop & `SURRENDER` | Logic `MAP_VOLCANO_LAVA` (tile `4`), `MODE_SUDDEN_DEATH` (99s), `MODE_DOUBLE_DAMAGE`, Elo SQLite | Vẽ tile `volcano.txt`, đồng hồ 99s, UI Leaderboard Top 10 + Rank | Hết trận cập nhật Elo/Leaderboard; rút mạng 3s xử thắng đúng |

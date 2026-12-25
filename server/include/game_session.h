@@ -89,12 +89,11 @@ typedef struct {
 void              battle_mgr_init(battle_manager_t *bm);
 battle_session_t *battle_start(battle_manager_t *bm, const room_t *room,
                                uint8_t countdown_sec, uint64_t now_ms);
-void              battle_remove(battle_manager_t *bm, battle_session_t *b);
+void              battle_remove(battle_session_t *b);
 
-/* Tim tran theo token; *out_slot (neu khac NULL) la dau si so huu token do */
+/* Tim tran theo token; *out_slot la dau si so huu token do */
 battle_session_t *battle_find_by_token(battle_manager_t *bm, uint32_t session_token,
                                        battle_slot_t **out_slot);
-battle_session_t *battle_find_by_room(battle_manager_t *bm, uint32_t room_id);
 battle_session_t *battle_find_by_user(battle_manager_t *bm, uint32_t user_id);
 
 void battle_handle_udp(battle_manager_t *bm,

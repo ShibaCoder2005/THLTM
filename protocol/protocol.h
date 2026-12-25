@@ -298,7 +298,7 @@ typedef struct {
 } tcp_room_update_t;
 
 typedef struct {
-    uint32_t session_token;               /* Rieng tung nguoi choi, bi mat; dung cho moi goi UDP */
+    uint32_t session_token;               /* Rieng tung nguoi choi; dung cho moi goi UDP */
     uint32_t room_id;
     uint16_t udp_port;                    /* 5501 (htons/ntohs) */
     uint8_t  your_slot;                   /* 0 = P1 (trai), 1 = P2 (phai) */

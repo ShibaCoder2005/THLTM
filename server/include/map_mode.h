@@ -33,10 +33,8 @@ typedef enum {
     SD_DRAW    = 3
 } sudden_death_result_t;
 
-/* Nap ban do tu file text 20x12 (tra 0 neu OK, -1 neu loi) */
-int  map_load_file(arena_map_t *map, uint8_t map_id, const char *filepath);
-
-/* Nap ban do tich hop san (khop 100% voi arena.txt va volcano.txt) */
+/* Nap ban do tich hop san. Sua arena.txt/volcano.txt cua client thi phai sua ca map_mode.c
+ * (unit test so sanh 2 ben va bao loi neu lech). */
 void map_load_builtin(arena_map_t *map, uint8_t map_id);
 
 /* Kiem tra thuoc tinh o ban do */

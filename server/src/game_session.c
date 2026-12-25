@@ -52,20 +52,6 @@ static rect_t sword_hit_rect(const battle_slot_t *f) {
     return r;
 }
 
-static rect_t proj_hit_rect(const battle_proj_t *p) {
-    rect_t r;
-    r.x = p->pos_x + SOLID_AREA_X;
-    r.y = p->pos_y + SOLID_AREA_Y;
-    r.w = SOLID_AREA_W;
-    r.h = SOLID_AREA_H;
-    return r;
-}
-
-static int addr_equal(const struct sockaddr_in *a, const struct sockaddr_in *b) {
-    return (a->sin_addr.s_addr == b->sin_addr.s_addr &&
-            a->sin_port == b->sin_port) ? 1 : 0;
-}
-
 static void init_slot(battle_slot_t *s, uint32_t user_id, int col, int row, uint8_t dir) {
     memset(s, 0, sizeof(*s));
     s->user_id = user_id;
@@ -75,13 +61,9 @@ static void init_slot(battle_slot_t *s, uint32_t user_id, int col, int row, uint
     s->direction = dir;
     s->state_flags = (uint8_t)FSTATE_ALIVE;
     s->sprite_num = 1u;
-    util_sticky_init(&s->sticky);
 }
 
 void battle_mgr_init(battle_manager_t *bm) {
-    if (bm == NULL) {
-        return;
-    }
     memset(bm, 0, sizeof(*bm));
 }
 
@@ -89,11 +71,7 @@ battle_session_t *battle_start(battle_manager_t *bm, const room_t *room,
                                uint8_t countdown_sec, uint64_t now_ms) {
     size_t i;
     battle_session_t *b = NULL;
-    const char *map_path;
 
-    if (bm == NULL || room == NULL || !room->has_p2) {
-        return NULL;
-    }
     for (i = 0; i < MAX_ROOMS; i++) {
         if (!bm->sessions[i].active) {
             b = &bm->sessions[i];
@@ -112,13 +90,7 @@ battle_session_t *battle_start(battle_manager_t *bm, const room_t *room,
     b->countdown_ticks = (uint32_t)countdown_sec * TICK_RATE_HZ;
     b->start_ms = now_ms;
 
-    map_path = (room->map_id == MAP_VOLCANO_LAVA)
-                   ? "../client/res/maps/volcano.txt"
-                   : "../client/res/maps/arena.txt";
-    if (map_load_file(&b->map, room->map_id, map_path) != 0) {
-        map_load_builtin(&b->map, room->map_id);
-    }
-
+    map_load_builtin(&b->map, room->map_id);
     init_slot(&b->players[0], room->p1.user_id, P1_SPAWN_COL, P1_SPAWN_ROW, DIR_RIGHT);
     init_slot(&b->players[1], room->p2.user_id, P2_SPAWN_COL, P2_SPAWN_ROW, DIR_LEFT);
     for (i = 0; i < MAX_PLAYERS_PER_ROOM; i++) {
@@ -129,23 +101,15 @@ battle_session_t *battle_start(battle_manager_t *bm, const room_t *room,
     return b;
 }
 
-void battle_remove(battle_manager_t *bm, battle_session_t *b) {
-    (void)bm;
-    if (b == NULL) {
-        return;
-    }
+void battle_remove(battle_session_t *b) {
     memset(b, 0, sizeof(*b));
 }
 
 battle_session_t *battle_find_by_token(battle_manager_t *bm, uint32_t session_token,
                                        battle_slot_t **out_slot) {
     size_t i, p;
-    if (out_slot != NULL) {
-        *out_slot = NULL;
-    }
-    if (bm == NULL || session_token == 0) {
-        return NULL;
-    }
+
+    *out_slot = NULL;
     for (i = 0; i < MAX_ROOMS; i++) {
         battle_session_t *b = &bm->sessions[i];
         if (!b->active) {
@@ -153,9 +117,7 @@ battle_session_t *battle_find_by_token(battle_manager_t *bm, uint32_t session_to
         }
         for (p = 0; p < MAX_PLAYERS_PER_ROOM; p++) {
             if (b->players[p].session_token == session_token) {
-                if (out_slot != NULL) {
-                    *out_slot = &b->players[p];
-                }
+                *out_slot = &b->players[p];
                 return b;
             }
         }
@@ -163,24 +125,9 @@ battle_session_t *battle_find_by_token(battle_manager_t *bm, uint32_t session_to
     return NULL;
 }
 
-battle_session_t *battle_find_by_room(battle_manager_t *bm, uint32_t room_id) {
-    size_t i;
-    if (bm == NULL || room_id == 0) {
-        return NULL;
-    }
-    for (i = 0; i < MAX_ROOMS; i++) {
-        if (bm->sessions[i].active && bm->sessions[i].room_id == room_id) {
-            return &bm->sessions[i];
-        }
-    }
-    return NULL;
-}
-
 battle_session_t *battle_find_by_user(battle_manager_t *bm, uint32_t user_id) {
     size_t i;
-    if (bm == NULL || user_id == 0) {
-        return NULL;
-    }
+
     for (i = 0; i < MAX_ROOMS; i++) {
         battle_session_t *b = &bm->sessions[i];
         if (!b->active) {
@@ -210,9 +157,6 @@ void battle_handle_udp(battle_manager_t *bm,
     battle_session_t *b;
     battle_slot_t *slot;
 
-    if (bm == NULL || src == NULL || hdr_host == NULL) {
-        return;
-    }
     b = battle_find_by_token(bm, hdr_host->session_token, &slot);
     if (b == NULL || b->finished) {
         return;
@@ -223,25 +167,23 @@ void battle_handle_udp(battle_manager_t *bm,
         slot->udp_bound = 1u;
         slot->udp_addr = *src;
         slot->last_udp_seen_ms = now_ms;
-        net_udp_send_handshake_ack(udp_fd, src, hdr_host->seq, hdr_host->session_token);
+        net_udp_send_packet(udp_fd, src, OP_UDP_HANDSHAKE_ACK, hdr_host->seq,
+                            hdr_host->session_token, NULL, 0);
         return;
     }
 
-    if (!slot->udp_bound || !addr_equal(&slot->udp_addr, src)) {
+    if (!slot->udp_bound) {
         return;
     }
     slot->last_udp_seen_ms = now_ms;
 
-    if (hdr_host->opcode == OP_UDP_HEARTBEAT) {
-        return;
-    }
     if (hdr_host->opcode == OP_UDP_EMOTE) {
-        if (payload_len >= 1u && payload != NULL) {
+        if (payload_len >= 1u) {
             apply_emote(slot, payload[0]);
         }
         return;
     }
-    if (hdr_host->opcode == OP_UDP_INPUT && payload_len == sizeof(player_input_pkt_t) && payload != NULL) {
+    if (hdr_host->opcode == OP_UDP_INPUT && payload_len == sizeof(player_input_pkt_t)) {
         player_input_pkt_t pkt;
         if (slot->has_udp_seq && !util_seq_is_newer(hdr_host->seq, slot->last_udp_seq)) {
             return;
@@ -259,10 +201,7 @@ void battle_handle_udp(battle_manager_t *bm,
 }
 
 static void apply_damage(battle_slot_t *target, int dmg) {
-    if (target == NULL || (target->state_flags & FSTATE_DYING) != 0) {
-        return;
-    }
-    if ((target->state_flags & FSTATE_BLOCKING) != 0 || dmg <= 0) {
+    if ((target->state_flags & (FSTATE_DYING | FSTATE_BLOCKING)) != 0) {
         return;
     }
     if (target->hp <= (uint8_t)dmg) {
@@ -276,16 +215,8 @@ static void apply_damage(battle_slot_t *target, int dmg) {
 
 static void spawn_projectile(battle_session_t *b, int owner, uint8_t proj_type) {
     int slot_idx = owner * 2 + ((proj_type == PROJ_PLASMA) ? 1 : 0);
-    battle_proj_t *p;
+    battle_proj_t *p = &b->projs[slot_idx];
     const battle_slot_t *caster = &b->players[owner];
-
-    if (slot_idx < 0 || slot_idx >= MAX_PROJECTILES) {
-        return;
-    }
-    p = &b->projs[slot_idx];
-    if (p->active) {
-        return;
-    }
 
     p->active = 1u;
     p->owner = (uint8_t)owner;
@@ -342,7 +273,7 @@ static void update_fighter(battle_session_t *b, int idx) {
             /* Chem kiem pha duoc dan doi thu */
             for (pi = 0; pi < MAX_PROJECTILES; pi++) {
                 battle_proj_t *p = &b->projs[pi];
-                if (p->active && p->owner != (uint8_t)idx && rects_overlap(slash, proj_hit_rect(p))) {
+                if (p->active && p->owner != (uint8_t)idx && rects_overlap(slash, fighter_solid_rect(p->pos_x, p->pos_y))) {
                     p->active = 0u;
                 }
             }
@@ -443,7 +374,7 @@ static void update_projectiles(battle_session_t *b) {
         }
 
         opp = &b->players[1 - p->owner];
-        if (rects_overlap(proj_hit_rect(p), fighter_solid_rect(opp->pos_x, opp->pos_y))) {
+        if (rects_overlap(fighter_solid_rect(p->pos_x, p->pos_y), fighter_solid_rect(opp->pos_x, opp->pos_y))) {
             apply_damage(opp, p->damage);
             p->active = 0u;
             continue;
@@ -460,7 +391,7 @@ void battle_tick(battle_session_t *b, uint64_t now_ms) {
     sudden_death_result_t sd;
     int p0_dead, p1_dead;
 
-    if (b == NULL || !b->active || b->finished) {
+    if (b->finished) {
         return;
     }
 
@@ -543,9 +474,7 @@ static void pack_fighter(const battle_slot_t *s, fighter_state_t *out_net) {
 
 void battle_pack_snapshot(const battle_session_t *b, world_snapshot_pkt_t *out_net) {
     size_t i;
-    if (b == NULL || out_net == NULL) {
-        return;
-    }
+
     memset(out_net, 0, sizeof(*out_net));
     out_net->server_tick   = htonl(b->server_tick);
     out_net->remaining_sec = htons(mode_remaining_sec(b->battle_elapsed_ticks, b->mode_flags));

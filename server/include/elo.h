@@ -7,19 +7,13 @@
  *   - Cong thuc Elo chuan: K = ELO_K_FACTOR (32), diem mac dinh 1000, san toi thieu 0
  *   - Cap nhat DB SQLite3 trong transaction (BEGIN IMMEDIATE ... COMMIT / ROLLBACK)
  *   - Truy van Top 10 Leaderboard (ORDER BY elo_rating DESC, wins DESC)
- *
- * Ghi chu: Phan SQLite3 duoc kich hoat tu dong khi Makefile phat hien /usr/include/sqlite3.h
- * (-DHAVE_SQLITE3 -lsqlite3). Phan toan hoc Elo luon hoat dong doc lap.
  */
 
+#include <sqlite3.h>
 #include <stddef.h>
 #include <stdint.h>
 
 #include "protocol.h"
-
-#ifdef HAVE_SQLITE3
-#include <sqlite3.h>
-#endif
 
 typedef struct {
     uint32_t p1_id;
@@ -37,17 +31,12 @@ double      elo_expected_score(int rating_a, int rating_b);
 void        elo_calculate(int r1, int r2, double score1,
                           int *out_new_r1, int *out_new_r2,
                           int *out_delta1, int *out_delta2);
-const char *elo_rank_tier(int rating);
 void        elo_pack_update(int32_t old_elo, int32_t new_elo, int32_t delta,
                             tcp_elo_update_t *out_net);
 
-#ifdef HAVE_SQLITE3
-/* Thuc thi schema.sql tren ket noi sqlite3 da mo */
-int elo_db_exec_schema(sqlite3 *db, const char *schema_path);
-
 /*
  * Ghi nhan ket qua tran dau va cap nhat Elo cho ca 2 nguoi choi trong 1 transaction.
- * out_p1_host / out_p2_host (tuy chon): nhan old_elo, new_elo, delta theo host byte order.
+ * out_p1_host / out_p2_host: nhan old_elo, new_elo, delta theo host byte order.
  * Tra ve 0 neu thanh cong, -1 neu loi.
  */
 int elo_db_record_match(sqlite3 *db,
@@ -63,6 +52,4 @@ int elo_db_get_leaderboard(sqlite3 *db,
                            tcp_leaderboard_entry_t *out_net,
                            size_t max_items,
                            size_t *out_count);
-#endif /* HAVE_SQLITE3 */
-
 #endif /* THLTM_ELO_H */

@@ -58,7 +58,7 @@ flowchart TD
 
 ## 2. Công nghệ & Môi trường
 
-- **Server (`server/`):** Linux (Ubuntu / WSL2), C99 (`-Wall -Wextra -Werror -std=c99 -D_DEFAULT_SOURCE -D_GNU_SOURCE`), `epoll()`/`poll()` + socket non-blocking, **SQLite3** (`libsqlite3-dev`), **OpenSSL EVP** (`libssl-dev`), kiểm thử rò rỉ bộ nhớ bằng **AddressSanitizer** (`-fsanitize=address,undefined`).
+- **Server (`server/`):** Linux (Ubuntu / WSL2), C99 (`-Wall -Wextra -Werror -std=c99 -D_DEFAULT_SOURCE -D_GNU_SOURCE`), `epoll()`/`poll()` + socket non-blocking, **SQLite3** (`libsqlite3-dev`, bắt buộc), kiểm thử rò rỉ bộ nhớ bằng **AddressSanitizer** (`-fsanitize=address,undefined`).
 - **Client (`client/`):** Java JDK 17+, kế thừa toàn bộ `src/` và `res/` của `BKPvP Arena`; dùng `ByteBuffer` (`BIG_ENDIAN`) cho `PacketCodec`, mở song song `Socket` (TCP) và `DatagramSocket` (UDP).
 - **Protocol (`protocol/`):** [protocol.h](../protocol/protocol.h) là *Single Source of Truth* duy nhất cho cả hai bên.
 

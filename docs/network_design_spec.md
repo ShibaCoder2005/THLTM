@@ -79,7 +79,7 @@ flowchart TD
 4. **Xả cạn bộ đệm UDP mỗi tick:**
    - Socket UDP đặt `O_NONBLOCK` / `MSG_DONTWAIT`, vòng lặp `recvfrom()` chạy tới `EAGAIN`/`EWOULDBLOCK` để xử lý hết gói dồn trong 1 tick thay vì bị trễ tích lũy.
 5. **Chống giả mạo IP (Anti-IP Spoofing):**
-   - Mọi datagram đều phải mang `session_token (uint32_t)` đúng với token server bí mật cấp qua kênh TCP. Token không khớp bị loại ngay lập tức.
+   - Mọi datagram đều phải mang `session_token (uint32_t)` đúng với token server bí mật cấp qua kênh TCP. Token không khớp bị loại ngay lập tức. Server không kiểm tra địa chỉ nguồn của gói; chỉ token quyết định gói thuộc người chơi nào.
 6. **Phát hiện mất kết nối (UDP Heartbeat `3s` + TCP Drop):**
    - Nếu client đứng yên không gửi `OP_UDP_INPUT`, tự động gửi `OP_UDP_HEARTBEAT` mỗi `500ms`.
    - Server kiểm tra nếu `now_ms - last_udp_seen_ms > 3000` (hoặc TCP báo `recv == 0` / `ECONNRESET`) → kết thúc trận (`END_REASON_DISCONNECT`), xử thua bên mất mạng.

@@ -11,10 +11,10 @@ Dự án Bài tập lớn Lập trình mạng (IT4062): chuyển đổi game đ�
 ```text
 THLTM/
 ├── protocol/      # Single Source of Truth: protocol.h & protocol_spec.md
-├── server/        # Server C Linux (TCP 5500 + UDP 5501, epoll, SQLite, OpenSSL)
+├── server/        # Server C Linux (TCP 5500 + UDP 5501, epoll, SQLite)
 │   ├── include/
 │   ├── src/
-│   ├── data/      # schema.sql (CSDL SQLite game_data.db)
+│   ├── data/      # CSDL SQLite bkpvp.db (server tự tạo bảng khi khởi động)
 │   └── Makefile
 ├── client/        # Client Java Swing (kế thừa BKPvP Arena)
 │   ├── src/

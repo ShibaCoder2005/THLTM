@@ -6,9 +6,7 @@
  *
  * Bao gom:
  *   - Dong ho don dieu CLOCK_MONOTONIC (ms) cho 60Hz loop, timeout & RTT
- *   - Sinh session_token ngau nhien 32-bit bang OpenSSL RAND_bytes (fallback /dev/urandom)
  *   - So sanh sequence number 16-bit an toan khi wrap-around (65535 -> 0) cho UDP (STT 7)
- *   - Ma hoa / giai ma 64-bit big-endian cho udp_ping_pkt_t (STT 15)
  *   - Copy chuoi an toan co NUL-padding cho struct wire co dinh
  *   - Sticky input latch 3 frame cho cac phim hanh dong ngan (chem/skill) (STT 7)
  */
@@ -31,21 +29,13 @@ typedef struct {
 uint64_t util_now_ms(void);
 uint64_t util_now_us(void);
 
-/* Sinh session_token 32-bit khac 0 (dung OpenSSL RAND_bytes, fallback /dev/urandom) */
-uint32_t util_gen_session_token(void);
-
 /* Tra ve 1 neu seq moi hon last_seq theo so hoc 16-bit wrap-around, nguoc lai 0 */
 int util_seq_is_newer(uint16_t seq, uint16_t last_seq);
-
-/* Ghi/doc so nguyen 64-bit theo thu tu BIG-ENDIAN (network byte order) */
-void util_put64_be(uint8_t *buf, uint64_t val);
-uint64_t util_get64_be(const uint8_t *buf);
 
 /* Copy chuoi C vao buffer co dinh va dien '\0' cho toan bo byte du */
 void util_copy_str(char *dst, size_t dst_size, const char *src);
 
-/* Khoi tao, ghi nhan va lay mau sticky input 3 frame cho nut chem/skill */
-void util_sticky_init(sticky_input_t *st);
+/* Ghi nhan va lay mau sticky input 3 frame cho nut chem/skill */
 void util_sticky_push(sticky_input_t *st, uint8_t pressed_buttons);
 uint8_t util_sticky_sample(sticky_input_t *st, uint8_t held_buttons);
 
