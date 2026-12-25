@@ -107,7 +107,6 @@ battle_session_t *battle_start(battle_manager_t *bm, const room_t *room,
     memset(b, 0, sizeof(*b));
     b->active = 1u;
     b->room_id = room->room_id;
-    b->session_token = room->session_token;
     b->map_id = room->map_id;
     b->mode_flags = room->mode_flags;
     b->countdown_ticks = (uint32_t)countdown_sec * TICK_RATE_HZ;
@@ -122,6 +121,11 @@ battle_session_t *battle_start(battle_manager_t *bm, const room_t *room,
 
     init_slot(&b->players[0], room->p1.user_id, P1_SPAWN_COL, P1_SPAWN_ROW, DIR_RIGHT);
     init_slot(&b->players[1], room->p2.user_id, P2_SPAWN_COL, P2_SPAWN_ROW, DIR_LEFT);
+    for (i = 0; i < MAX_PLAYERS_PER_ROOM; i++) {
+        b->players[i].session_token = room->player_tokens[i];
+        /* Tinh timeout ngay tu dau tran, ke ca khi client chua bao gio handshake */
+        b->players[i].last_udp_seen_ms = now_ms;
+    }
     return b;
 }
 
@@ -133,14 +137,27 @@ void battle_remove(battle_manager_t *bm, battle_session_t *b) {
     memset(b, 0, sizeof(*b));
 }
 
-battle_session_t *battle_find_by_token(battle_manager_t *bm, uint32_t session_token) {
-    size_t i;
+battle_session_t *battle_find_by_token(battle_manager_t *bm, uint32_t session_token,
+                                       battle_slot_t **out_slot) {
+    size_t i, p;
+    if (out_slot != NULL) {
+        *out_slot = NULL;
+    }
     if (bm == NULL || session_token == 0) {
         return NULL;
     }
     for (i = 0; i < MAX_ROOMS; i++) {
-        if (bm->sessions[i].active && bm->sessions[i].session_token == session_token) {
-            return &bm->sessions[i];
+        battle_session_t *b = &bm->sessions[i];
+        if (!b->active) {
+            continue;
+        }
+        for (p = 0; p < MAX_PLAYERS_PER_ROOM; p++) {
+            if (b->players[p].session_token == session_token) {
+                if (out_slot != NULL) {
+                    *out_slot = &b->players[p];
+                }
+                return b;
+            }
         }
     }
     return NULL;
@@ -176,16 +193,6 @@ battle_session_t *battle_find_by_user(battle_manager_t *bm, uint32_t user_id) {
     return NULL;
 }
 
-static battle_slot_t *find_slot_by_addr(battle_session_t *b, const struct sockaddr_in *src) {
-    size_t i;
-    for (i = 0; i < MAX_PLAYERS_PER_ROOM; i++) {
-        if (b->players[i].udp_bound && addr_equal(&b->players[i].udp_addr, src)) {
-            return &b->players[i];
-        }
-    }
-    return NULL;
-}
-
 static void apply_emote(battle_slot_t *slot, uint8_t emote_id) {
     if (emote_id >= EMOTE_YAY && emote_id <= EMOTE_HAHAHA) {
         slot->emote_id = emote_id;
@@ -206,35 +213,21 @@ void battle_handle_udp(battle_manager_t *bm,
     if (bm == NULL || src == NULL || hdr_host == NULL) {
         return;
     }
-    b = battle_find_by_token(bm, hdr_host->session_token);
+    b = battle_find_by_token(bm, hdr_host->session_token, &slot);
     if (b == NULL || b->finished) {
         return;
     }
 
     if (hdr_host->opcode == OP_UDP_HANDSHAKE) {
-        if (payload_len == 1u && payload != NULL && payload[0] < MAX_PLAYERS_PER_ROOM) {
-            slot = &b->players[payload[0]];
-        } else {
-            slot = find_slot_by_addr(b, src);
-            if (slot == NULL) {
-                if (!b->players[0].udp_bound) {
-                    slot = &b->players[0];
-                } else if (!b->players[1].udp_bound) {
-                    slot = &b->players[1];
-                }
-            }
-        }
-        if (slot != NULL) {
-            slot->udp_bound = 1u;
-            slot->udp_addr = *src;
-            slot->last_udp_seen_ms = now_ms;
-            net_udp_send_handshake_ack(udp_fd, src, hdr_host->seq, hdr_host->session_token);
-        }
+        /* Slot do token quyet dinh; khong tin slot client tu khai trong payload */
+        slot->udp_bound = 1u;
+        slot->udp_addr = *src;
+        slot->last_udp_seen_ms = now_ms;
+        net_udp_send_handshake_ack(udp_fd, src, hdr_host->seq, hdr_host->session_token);
         return;
     }
 
-    slot = find_slot_by_addr(b, src);
-    if (slot == NULL) {
+    if (!slot->udp_bound || !addr_equal(&slot->udp_addr, src)) {
         return;
     }
     slot->last_udp_seen_ms = now_ms;
@@ -473,9 +466,9 @@ void battle_tick(battle_session_t *b, uint64_t now_ms) {
 
     b->server_tick++;
 
-    /* Kiem tra UDP timeout > 3000ms */
-    p0_dead = (b->players[0].udp_bound && now_ms > b->players[0].last_udp_seen_ms + UDP_TIMEOUT_MS);
-    p1_dead = (b->players[1].udp_bound && now_ms > b->players[1].last_udp_seen_ms + UDP_TIMEOUT_MS);
+    /* Kiem tra UDP timeout > 3000ms (gom ca nguoi chua tung handshake) */
+    p0_dead = (now_ms > b->players[0].last_udp_seen_ms + UDP_TIMEOUT_MS);
+    p1_dead = (now_ms > b->players[1].last_udp_seen_ms + UDP_TIMEOUT_MS);
     if (p0_dead || p1_dead) {
         b->finished = 1u;
         b->end_reason = END_REASON_DISCONNECT;

@@ -26,6 +26,7 @@
 
 typedef struct {
     uint32_t           user_id;
+    uint32_t           session_token;   /* Token UDP rieng cua nguoi choi nay */
     int16_t            pos_x;
     int16_t            pos_y;
     uint8_t            hp;
@@ -65,7 +66,6 @@ typedef struct {
     uint8_t       active;
     uint8_t       finished;
     uint32_t      room_id;
-    uint32_t      session_token;
     uint8_t       map_id;
     uint8_t       mode_flags;
     arena_map_t   map;
@@ -91,7 +91,9 @@ battle_session_t *battle_start(battle_manager_t *bm, const room_t *room,
                                uint8_t countdown_sec, uint64_t now_ms);
 void              battle_remove(battle_manager_t *bm, battle_session_t *b);
 
-battle_session_t *battle_find_by_token(battle_manager_t *bm, uint32_t session_token);
+/* Tim tran theo token; *out_slot (neu khac NULL) la dau si so huu token do */
+battle_session_t *battle_find_by_token(battle_manager_t *bm, uint32_t session_token,
+                                       battle_slot_t **out_slot);
 battle_session_t *battle_find_by_room(battle_manager_t *bm, uint32_t room_id);
 battle_session_t *battle_find_by_user(battle_manager_t *bm, uint32_t user_id);
 

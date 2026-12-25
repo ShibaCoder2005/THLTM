@@ -58,7 +58,7 @@
 #define MAX_LEADERBOARD_ITEMS   10u
 
 #define TICK_RATE_HZ            60u
-#define TICK_INTERVAL_MS        16u    /* ~16.67ms (chinh xac bang monotonic clock) */
+#define TICK_INTERVAL_MS        16u    /* Gia tri lam tron; server tinh nhip theo 1s / TICK_RATE_HZ */
 #define UDP_TIMEOUT_MS          3000u  /* Mat goi UDP > 3s -> Disconnect */
 #define HEARTBEAT_INTERVAL_MS   500u   /* Client gui heartbeat neu dung yen */
 
@@ -244,7 +244,7 @@ typedef struct {
     uint8_t  magic;          /* UDP_MAGIC (0x55) */
     uint8_t  opcode;         /* OP_UDP_* */
     uint16_t seq;            /* So thu tu goi (htons/ntohs) loc goi tre */
-    uint32_t session_token;  /* Token tran dau (htonl/ntohl) chong gia mao IP */
+    uint32_t session_token;  /* Token rieng cua nguoi choi (htonl/ntohl), xac dinh tran + slot */
 } udp_header_t;
 
 /* ---------- TCP Payloads ---------- */
@@ -298,7 +298,7 @@ typedef struct {
 } tcp_room_update_t;
 
 typedef struct {
-    uint32_t session_token;               /* Dung cho moi goi UDP cua tran dau */
+    uint32_t session_token;               /* Rieng tung nguoi choi, bi mat; dung cho moi goi UDP */
     uint32_t room_id;
     uint16_t udp_port;                    /* 5501 (htons/ntohs) */
     uint8_t  your_slot;                   /* 0 = P1 (trai), 1 = P2 (phai) */

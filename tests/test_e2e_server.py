@@ -257,7 +257,7 @@ def main():
         assert len(gs1) == 16 and len(gs2) == 16
         tok1, rid1, uport1, slot1, map1, mode1, cd1, _ = struct.unpack("!IIHBBBBB", gs1[:15])
         tok2, rid2, uport2, slot2, _, _, _, _ = struct.unpack("!IIHBBBBB", gs2[:15])
-        assert tok1 == tok2 and tok1 != 0 and rid1 == room_id and uport1 == args.udp_port
+        assert tok1 != tok2 and tok1 != 0 and tok2 != 0 and rid1 == room_id and uport1 == args.udp_port
         assert slot1 == 0 and slot2 == 1 and map1 == 1 and mode1 == 0x03 and cd1 == 1
         print("[PASS] E2E 4: Ready (1B) -> GAME_START")
 
@@ -317,6 +317,32 @@ def main():
         assert map_s == 1 and mode_s == 0x03
         print(f"[PASS] E2E 5: UDP PING/PONG, Countdown lock, 60Hz Snapshot (x=128->{p1_after[0]}), stale seq filter, Emote")
 
+        # 5b. P2 opens a 2nd socket claiming slot 0 with its own token -> must not control P1
+        ux = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        ux.sendto(struct.pack("!BBHIB", UDP_MAGIC, OP_UDP_HANDSHAKE, 1, tok2, 0), srv_addr)
+        u1.sendto(struct.pack("!BBHIIBBH", UDP_MAGIC, OP_UDP_INPUT, 100, tok1, 100, 0, 0, 0), srv_addr)
+
+        def drain_last(sock, secs):
+            last, end = None, time.monotonic() + secs
+            while time.monotonic() < end:
+                try:
+                    data, _ = sock.recvfrom(512)
+                    if data[1] == OP_UDP_SNAPSHOT:
+                        last = (time.monotonic(), parse_snapshot(data))
+                except socket.timeout:
+                    pass
+            return last
+
+        t_a, s_a = drain_last(u1, 0.3)
+        ux.sendto(struct.pack("!BBHIIBBH", UDP_MAGIC, OP_UDP_INPUT, 200, tok2, 200, BTN_RIGHT, 0, 0), srv_addr)
+        ux.sendto(struct.pack("!BBHIIBBH", UDP_MAGIC, OP_UDP_INPUT, 200, tok1, 200, BTN_RIGHT, 0, 0), srv_addr)
+        t_b, s_b = drain_last(u1, 2.0)
+        ux.close()
+        assert s_a[5][0] == s_b[5][0], f"P1 was moved by another socket: {s_a[5][0]} -> {s_b[5][0]}"
+        hz = (s_b[1] - s_a[1]) / (t_b - t_a)
+        assert 58.5 < hz < 61.5, f"Tick rate {hz:.2f} Hz, expected 60"
+        print(f"[PASS] E2E 5b: Slot hijack rejected, tick rate {hz:.2f} Hz")
+
         # 6. Surrender -> GAME_OVER + ELO_UPDATE + LEADERBOARD
         c2.send_frame(OP_TCP_SURRENDER_REQ)
         st, over = c1.recv_until(OP_TCP_GAME_OVER)
@@ -325,6 +351,9 @@ def main():
         st, elo1 = c1.recv_until(OP_TCP_ELO_UPDATE)
         old_e, new_e, delta_e = struct.unpack("!iii", elo1)
         assert old_e == 1000 and new_e == 1016 and delta_e == 16
+
+        st, upd = c1.recv_until(OP_TCP_ROOM_UPDATE)
+        assert struct.unpack("!ii", upd[48:56]) == (1016, 984), "ROOM_UPDATE must carry post-match Elo"
 
         c1.send_frame(OP_TCP_LEADERBOARD_REQ)
         st, lb = c1.recv_until(OP_TCP_LEADERBOARD_RESP)
@@ -340,6 +369,18 @@ def main():
         st, gs1_r2 = c1.recv_until(OP_TCP_GAME_START)
         st, gs2_r2 = c2.recv_until(OP_TCP_GAME_START)
         assert len(gs1_r2) == 16 and len(gs2_r2) == 16
+
+        # Nobody handshakes UDP -> match must end by timeout (draw), not hang
+        t0 = time.monotonic()
+        st, over_to = c1.recv_until(OP_TCP_GAME_OVER)
+        win_to, reason_to, _, _, _ = struct.unpack("!IBBBB", over_to)
+        assert win_to == 0 and reason_to == END_REASON_DISCONNECT and time.monotonic() - t0 < 4.0
+        c2.recv_until(OP_TCP_GAME_OVER)
+        c1.send_frame(OP_TCP_ROOM_READY_REQ, b"\x01")
+        c2.send_frame(OP_TCP_ROOM_READY_REQ, b"\x01")
+        c1.recv_until(OP_TCP_GAME_START)
+        c2.recv_until(OP_TCP_GAME_START)
+        print("[PASS] E2E 7a: No-handshake match ends by UDP timeout")
 
         # Abrupt TCP drop from c1 -> c2 must win with END_REASON_DISCONNECT
         c1.close()

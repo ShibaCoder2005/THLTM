@@ -31,6 +31,12 @@
 #include "utils.h"
 
 #define MAX_EPOLL_EVENTS 64
+#define MAX_TICK_LAG_US  200000u
+
+/* Moc tick thu n tinh tu epoch: khong cong don sai so lam tron 16.67ms */
+static uint64_t tick_deadline_us(uint64_t epoch_us, uint64_t n) {
+    return epoch_us + n * 1000000u / TICK_RATE_HZ;
+}
 
 typedef struct {
     int               epoll_fd;
@@ -146,6 +152,9 @@ static void finish_battle(server_ctx_t *ctx, battle_session_t *b, uint32_t skip_
     if (db_record_match(&ctx->db, &rec, &u1_host, &u2_host) == 0) {
         elo_pack_update(u1_host.old_elo, u1_host.new_elo, u1_host.delta, &u1_net);
         elo_pack_update(u2_host.old_elo, u2_host.new_elo, u2_host.delta, &u2_net);
+        /* De ROOM_UPDATE sau tran hien dung Elo moi khi rematch */
+        room_set_player_elo(&ctx->rm, rec.p1_id, u1_host.new_elo);
+        room_set_player_elo(&ctx->rm, rec.p2_id, u2_host.new_elo);
     } else {
         memset(&u1_net, 0, sizeof(u1_net));
         memset(&u2_net, 0, sizeof(u2_net));
@@ -593,7 +602,7 @@ static void tick_all_battles(server_ctx_t *ctx, uint64_t now_ms) {
             if (b->players[p].udp_bound) {
                 net_udp_send_packet(ctx->udp_fd, &b->players[p].udp_addr,
                                     OP_UDP_SNAPSHOT, b->snapshot_seq,
-                                    b->session_token, &snap, sizeof(snap));
+                                    b->players[p].session_token, &snap, sizeof(snap));
             }
         }
         b->snapshot_seq++;
@@ -615,7 +624,9 @@ int main(int argc, char **argv) {
     struct epoll_event ev;
     struct epoll_event events[MAX_EPOLL_EVENTS];
     uint8_t payload_buf[MAX_TCP_PAYLOAD];
-    uint64_t next_tick_ms;
+    uint64_t tick_epoch_us;
+    uint64_t tick_no = 1;
+    uint64_t next_tick_us;
 
     for (i = 1; i < argc; i++) {
         if (strcmp(argv[i], "--tcp-port") == 0 && i + 1 < argc) {
@@ -677,16 +688,16 @@ int main(int argc, char **argv) {
            (unsigned)tcp_port, (unsigned)udp_port, (unsigned)countdown_sec);
     fflush(stdout);
 
-    next_tick_ms = util_now_ms() + TICK_INTERVAL_MS;
+    tick_epoch_us = util_now_us();
+    next_tick_us = tick_deadline_us(tick_epoch_us, tick_no);
 
     while (g_running) {
-        uint64_t now_ms = util_now_ms();
-        int timeout_ms = (next_tick_ms > now_ms) ? (int)(next_tick_ms - now_ms) : 0;
+        uint64_t now_us = util_now_us();
+        uint64_t now_ms;
+        /* Lam tron len de khong quay vong ban trong < 1ms cuoi */
+        int timeout_ms = (next_tick_us > now_us) ? (int)((next_tick_us - now_us + 999u) / 1000u) : 0;
         int nready;
 
-        if (timeout_ms > (int)TICK_INTERVAL_MS) {
-            timeout_ms = (int)TICK_INTERVAL_MS;
-        }
         nready = epoll_wait(ctx.epoll_fd, events, MAX_EPOLL_EVENTS, timeout_ms);
         if (nready < 0) {
             if (errno == EINTR) {
@@ -753,13 +764,15 @@ int main(int argc, char **argv) {
         }
 
         now_ms = util_now_ms();
-        while (now_ms >= next_tick_ms) {
+        now_us = util_now_us();
+        while (now_us >= next_tick_us) {
             tick_all_battles(&ctx, now_ms);
-            next_tick_ms += TICK_INTERVAL_MS;
-            /* Tranh loop vo han neu server bi tre lau */
-            if (now_ms - next_tick_ms > 200u) {
-                next_tick_ms = now_ms + TICK_INTERVAL_MS;
-                break;
+            next_tick_us = tick_deadline_us(tick_epoch_us, ++tick_no);
+            /* Tranh chay bu qua nhieu tick neu server bi tre lau */
+            if (now_us > next_tick_us + MAX_TICK_LAG_US) {
+                tick_epoch_us = now_us;
+                tick_no = 1;
+                next_tick_us = tick_deadline_us(tick_epoch_us, tick_no);
             }
         }
     }

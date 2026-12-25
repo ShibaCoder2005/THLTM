@@ -44,7 +44,7 @@ Tài liệu này là bản tham chiếu đối chiếu 1–1 với [protocol.h](
 | 0 | 1 | `magic` | `uint8` | Cố định `0x55` |
 | 1 | 1 | `opcode` | `uint8` | `OP_UDP_*` (`0x40`–`0x47`) |
 | 2 | 2 | `seq` | `uint16` BE | Số thứ tự tăng dần; lọc gói trễ bằng `(int16_t)(seq - last_seq) <= 0` |
-| 4 | 4 | `session_token` | `uint32` BE | Token trận đấu do server cấp qua `OP_TCP_GAME_START` |
+| 4 | 4 | `session_token` | `uint32` BE | Token **riêng của từng người chơi** do server cấp qua `OP_TCP_GAME_START`; xác định cả trận lẫn slot P1/P2 |
 
 ### 3.1. `OP_UDP_INPUT` (Client → Server, `8B` payload, `16B` tổng)
 | Offset | Bytes | Trường | Kiểu | Ý nghĩa |
@@ -74,7 +74,7 @@ Tài liệu này là bản tham chiếu đối chiếu 1–1 với [protocol.h](
 `active (uint8)`, `owner (uint8: 0/1)`, `proj_type (uint8: 0=NONE, 1=FIREBALL, 2=PLASMA)`, `direction (uint8: 0..3)`, `pos_x (int16)`, `pos_y (int16)`.
 
 ### 3.3. Các gói UDP phụ trợ
-- **`OP_UDP_HANDSHAKE` (`0B` payload):** Client gửi ngay sau `OP_TCP_GAME_START` để server học `sockaddr_in` dựa trên `session_token` trong header. Server trả `OP_UDP_HANDSHAKE_ACK` (`0B`).
+- **`OP_UDP_HANDSHAKE` (`0B` payload):** Client gửi ngay sau `OP_TCP_GAME_START` để server học `sockaddr_in` dựa trên `session_token` trong header. Server trả `OP_UDP_HANDSHAKE_ACK` (`0B`). Slot do token quyết định; mọi payload tự khai slot đều bị bỏ qua. Người chơi không handshake trong `3000ms` kể từ đầu trận bị tính là mất kết nối.
 - **`OP_UDP_HEARTBEAT` (`0B` payload):** Client gửi mỗi `500ms` nếu không gửi `OP_UDP_INPUT` để tránh server tính timeout `3000ms`.
 - **`OP_UDP_EMOTE` (`1B` payload):** `emote_id (uint8)`:
   - `1` → `"(YAY!)"` · `2` → `"(AW...)"` · `3` → `"(THANKS~)"` · `4` → `"(HAHAHA)"` (vẽ chữ lớn trong khung chữ nhật trên đầu nhân vật).

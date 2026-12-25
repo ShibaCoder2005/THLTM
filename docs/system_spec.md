@@ -81,7 +81,7 @@ flowchart TD
   - Tên phòng dài `3..31` byte, không rỗng, không trùng tên các phòng đang mở.
   - Chọn `map_id` (`0`: Classic Arena, `1`: Volcano Lava) và `mode_flags` (Standard / Sudden Death / Double Damage).
   - Host rời phòng khi đang chờ: tự động chuyển quyền hoặc giải phóng phòng ngay để không rò rỉ slot.
-- Danh sách phòng cập nhật qua TCP (`OP_TCP_ROOM_LIST_REQ/RESP`). `OP_TCP_ROOM_CREATE_RESP` trả `tcp_room_id_t (4B)`, `OP_TCP_ROOM_JOIN_RESP` trả `0B` kèm `OP_TCP_ROOM_UPDATE`, `OP_TCP_ROOM_READY_REQ` gửi `1B (0/1)`. Khi cả 2 bấm `Ready`, server sinh ngẫu nhiên `session_token (uint32_t)` và phát `OP_TCP_GAME_START` đếm ngược 3 giây (khóa di chuyển/tấn công trong 3 giây countdown).
+- Danh sách phòng cập nhật qua TCP (`OP_TCP_ROOM_LIST_REQ/RESP`). `OP_TCP_ROOM_CREATE_RESP` trả `tcp_room_id_t (4B)`, `OP_TCP_ROOM_JOIN_RESP` trả `0B` kèm `OP_TCP_ROOM_UPDATE`, `OP_TCP_ROOM_READY_REQ` gửi `1B (0/1)`. Khi cả 2 bấm `Ready`, server sinh ngẫu nhiên `session_token (uint32_t)` riêng cho từng người chơi và phát `OP_TCP_GAME_START` đếm ngược 3 giây (khóa di chuyển/tấn công trong 3 giây countdown).
 - Sau `OP_TCP_GAME_OVER`, phòng giữ nguyên trạng thái để hỗ trợ **rematch**: màn kết quả có 2 nút **`Ready`** (đấu lại) và **`Back`** (rời phòng về Lobby).
 
 ### FR-04: Gameplay đối kháng 1v1 thời gian thực qua UDP *(STT 7: 5–8đ · STT 8)*
