@@ -136,7 +136,7 @@ uint8_t room_create(room_manager_t *mgr,
     r->has_p2 = 0;
     r->p1_ready = 0;
     r->p2_ready = 0;
-    r->session_token = 0;
+    memset(r->player_tokens, 0, sizeof(r->player_tokens));
 
     if (out_room_id != NULL) {
         *out_room_id = r->room_id;
@@ -258,7 +258,7 @@ uint8_t room_leave(room_manager_t *mgr,
             r->p1_ready = 0;
             r->p2_ready = 0;
             r->status = ROOM_WAITING;
-            r->session_token = 0;
+            memset(r->player_tokens, 0, sizeof(r->player_tokens));
             if (out_remaining_user_id != NULL) {
                 *out_remaining_user_id = r->p1.user_id;
             }
@@ -278,7 +278,7 @@ uint8_t room_leave(room_manager_t *mgr,
     r->p1_ready = 0;
     r->p2_ready = 0;
     r->status = ROOM_WAITING;
-    r->session_token = 0;
+    memset(r->player_tokens, 0, sizeof(r->player_tokens));
     if (out_remaining_user_id != NULL) {
         *out_remaining_user_id = r->p1.user_id;
     }
@@ -319,15 +319,17 @@ uint8_t room_set_ready(room_manager_t *mgr,
     }
 
     if (r->has_p2 && r->p1_ready && r->p2_ready) {
-        uint32_t token = alloc_unique_token(mgr);
         uint16_t port = (udp_port == 0) ? (uint16_t)UDP_PORT_DEFAULT : udp_port;
 
         r->status = ROOM_IN_BATTLE;
-        r->session_token = token;
+        /* Moi nguoi 1 token bi mat rieng: token quyet dinh slot tren kenh UDP */
+        memset(r->player_tokens, 0, sizeof(r->player_tokens));
+        r->player_tokens[0] = alloc_unique_token(mgr);
+        r->player_tokens[1] = alloc_unique_token(mgr);
 
         if (out_p1_start_net != NULL) {
             memset(out_p1_start_net, 0, sizeof(*out_p1_start_net));
-            out_p1_start_net->session_token = htonl(token);
+            out_p1_start_net->session_token = htonl(r->player_tokens[0]);
             out_p1_start_net->room_id = htonl(r->room_id);
             out_p1_start_net->udp_port = htons(port);
             out_p1_start_net->your_slot = 0u;
@@ -337,7 +339,7 @@ uint8_t room_set_ready(room_manager_t *mgr,
         }
         if (out_p2_start_net != NULL) {
             memset(out_p2_start_net, 0, sizeof(*out_p2_start_net));
-            out_p2_start_net->session_token = htonl(token);
+            out_p2_start_net->session_token = htonl(r->player_tokens[1]);
             out_p2_start_net->room_id = htonl(r->room_id);
             out_p2_start_net->udp_port = htons(port);
             out_p2_start_net->your_slot = 1u;
@@ -353,6 +355,19 @@ uint8_t room_set_ready(room_manager_t *mgr,
     return STATUS_OK;
 }
 
+void room_set_player_elo(room_manager_t *mgr, uint32_t user_id, int32_t elo) {
+    room_t *r = room_find_by_user(mgr, user_id);
+
+    if (r == NULL) {
+        return;
+    }
+    if (r->p1.user_id == user_id) {
+        r->p1.elo = elo;
+    } else {
+        r->p2.elo = elo;
+    }
+}
+
 uint8_t room_end_battle(room_manager_t *mgr, uint32_t room_id) {
     room_t *r;
 
@@ -364,7 +379,7 @@ uint8_t room_end_battle(room_manager_t *mgr, uint32_t room_id) {
         return STATUS_ERR_NOT_FOUND;
     }
 
-    r->session_token = 0;
+    memset(r->player_tokens, 0, sizeof(r->player_tokens));
     r->p1_ready = 0;
     r->p2_ready = 0;
     r->status = r->has_p2 ? ROOM_FULL : ROOM_WAITING;
@@ -449,7 +464,9 @@ room_t *room_find_by_token(room_manager_t *mgr, uint32_t session_token) {
         return NULL;
     }
     for (i = 0; i < MAX_ROOMS; i++) {
-        if (mgr->rooms[i].active && mgr->rooms[i].session_token == session_token) {
+        if (mgr->rooms[i].active &&
+            (mgr->rooms[i].player_tokens[0] == session_token ||
+             mgr->rooms[i].player_tokens[1] == session_token)) {
             return &mgr->rooms[i];
         }
     }

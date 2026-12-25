@@ -22,6 +22,7 @@
 #include <unistd.h>
 
 #include "elo.h"
+#include "game_session.h"
 #include "map_mode.h"
 #include "net_tcp.h"
 #include "protocol.h"
@@ -342,17 +343,25 @@ static void test_room(void) {
     CHECK(room_set_ready(&mgr, p3.user_id, 1, 5501, &started, &gs1, &gs2) == STATUS_OK);
     CHECK(started == 1);
     CHECK(room_find_by_id(&mgr, room_id)->status == ROOM_IN_BATTLE);
-    CHECK(gs1.session_token != 0 && gs1.session_token == gs2.session_token);
+    CHECK(gs1.session_token != 0 && gs2.session_token != 0 && gs1.session_token != gs2.session_token);
     CHECK(ntohl(gs1.room_id) == room_id && ntohl(gs2.room_id) == room_id);
     CHECK(ntohs(gs1.udp_port) == 5501 && ntohs(gs2.udp_port) == 5501);
     CHECK(gs1.your_slot == 0 && gs2.your_slot == 1);
     CHECK(gs1.countdown_sec == 3 && gs2.countdown_sec == 3);
-    CHECK(room_find_by_token(&mgr, ntohl(gs1.session_token)) != NULL);
+    CHECK(room_find_by_token(&mgr, ntohl(gs1.session_token)) == room_find_by_id(&mgr, room_id));
+    CHECK(room_find_by_token(&mgr, ntohl(gs2.session_token)) == room_find_by_id(&mgr, room_id));
+
+    /* Elo moi phai xuat hien trong ROOM_UPDATE */
+    room_set_player_elo(&mgr, p2.user_id, 1234);
+    room_set_player_elo(&mgr, p3.user_id, 987);
+    CHECK(room_build_update(&mgr, room_id, &upd) == STATUS_OK);
+    CHECK(ntohl((uint32_t)upd.p1_elo) == 1234 && ntohl((uint32_t)upd.p2_elo) == 987);
 
     /* End battle resets room to ROOM_FULL */
     CHECK(room_end_battle(&mgr, room_id) == STATUS_OK);
     CHECK(room_find_by_id(&mgr, room_id)->status == ROOM_FULL);
-    CHECK(room_find_by_id(&mgr, room_id)->session_token == 0);
+    CHECK(room_find_by_token(&mgr, ntohl(gs1.session_token)) == NULL);
+    CHECK(room_find_by_token(&mgr, ntohl(gs2.session_token)) == NULL);
 
     printf("[PASS] room\n");
 }
@@ -542,6 +551,78 @@ static void test_elo(void) {
 #endif
 }
 
+/* ============================================================
+ * Suite 6: game_session (token theo slot + UDP timeout)
+ * ============================================================ */
+static void send_udp(battle_manager_t *bm, uint16_t port, uint8_t op, uint32_t token,
+                     const uint8_t *payload, size_t len, uint64_t now_ms) {
+    struct sockaddr_in src;
+    udp_header_t hdr;
+
+    memset(&src, 0, sizeof(src));
+    src.sin_family = AF_INET;
+    src.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    src.sin_port = htons(port);
+    memset(&hdr, 0, sizeof(hdr));
+    hdr.magic = (uint8_t)UDP_MAGIC;
+    hdr.opcode = op;
+    hdr.seq = 1;
+    hdr.session_token = token;
+    battle_handle_udp(bm, -1, &src, &hdr, payload, len, now_ms);
+}
+
+static void test_game_session(void) {
+    static battle_manager_t bm;
+    battle_session_t *b;
+    battle_slot_t *slot = NULL;
+    room_t room;
+    uint8_t claim_p1 = 0;
+
+    memset(&room, 0, sizeof(room));
+    room.active = 1;
+    room.room_id = 7;
+    room.has_p2 = 1;
+    room.p1 = make_player(1, 1000, "alice");
+    room.p2 = make_player(2, 1000, "bob");
+    room.player_tokens[0] = 111;
+    room.player_tokens[1] = 222;
+
+    battle_mgr_init(&bm);
+    b = battle_start(&bm, &room, 0, 1000);
+    CHECK(b != NULL);
+    CHECK(battle_find_by_token(&bm, 222, &slot) == b && slot == &b->players[1]);
+    CHECK(battle_find_by_token(&bm, 333, &slot) == NULL && slot == NULL);
+
+    /* P2 tu khai slot 0 van chi duoc gan vao slot cua chinh minh */
+    send_udp(&bm, 4000, OP_UDP_HANDSHAKE, 111, NULL, 0, 1000);
+    send_udp(&bm, 5000, OP_UDP_HANDSHAKE, 222, &claim_p1, 1, 1000);
+    CHECK(ntohs(b->players[0].udp_addr.sin_port) == 4000);
+    CHECK(ntohs(b->players[1].udp_addr.sin_port) == 5000);
+
+    /* Chi P1 con gui goi -> P2 thua do mat ket noi */
+    send_udp(&bm, 4000, OP_UDP_HEARTBEAT, 111, NULL, 0, 3500);
+    battle_tick(b, 1000 + UDP_TIMEOUT_MS);
+    CHECK(!b->finished);
+    battle_tick(b, 1001 + UDP_TIMEOUT_MS);
+    CHECK(b->finished && b->end_reason == END_REASON_DISCONNECT && b->winner_user_id == 1);
+    battle_remove(&bm, b);
+
+    /* P2 chua tung handshake cung bi timeout */
+    b = battle_start(&bm, &room, 0, 1000);
+    send_udp(&bm, 4000, OP_UDP_HANDSHAKE, 111, NULL, 0, 2000);
+    battle_tick(b, 1001 + UDP_TIMEOUT_MS);
+    CHECK(b->finished && b->end_reason == END_REASON_DISCONNECT && b->winner_user_id == 1);
+    battle_remove(&bm, b);
+
+    /* Ca 2 khong handshake -> hoa, tran khong treo */
+    b = battle_start(&bm, &room, 0, 1000);
+    battle_tick(b, 1001 + UDP_TIMEOUT_MS);
+    CHECK(b->finished && b->winner_user_id == 0);
+    battle_remove(&bm, b);
+
+    printf("[PASS] game_session\n");
+}
+
 int main(void) {
     net_ignore_sigpipe();
     test_utils();
@@ -549,6 +630,7 @@ int main(void) {
     test_room();
     test_map_mode();
     test_elo();
+    test_game_session();
     printf("ALL TESTS PASSED (%d checks)\n", g_checks);
     return 0;
 }

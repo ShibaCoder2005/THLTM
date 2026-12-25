@@ -9,7 +9,7 @@
  *   - Ten phong hop le: 3..31 byte, khong chi khoang trang, khong control char, khong trung ten
  *   - Chon map_id (Classic Arena / Volcano Lava) va mode_flags (Standard / Sudden Death / x2)
  *   - Host roi phong khi con P2: tu dong chuyen P2 len lam Host; phong trong thi giai phong ngay
- *   - Ca 2 Ready: sinh session_token va tao goi tcp_game_start_t (big-endian) cho ca P1 va P2
+ *   - Ca 2 Ready: sinh session_token rieng cho tung nguoi va tao goi tcp_game_start_t (big-endian) cho ca P1 va P2
  */
 
 #include <stddef.h>
@@ -38,7 +38,7 @@ typedef struct {
     uint8_t       has_p2;
     uint8_t       p1_ready;
     uint8_t       p2_ready;
-    uint32_t      session_token;
+    uint32_t      player_tokens[MAX_PLAYERS_PER_ROOM]; /* Token UDP rieng: [0]=P1, [1]=P2 */
 } room_t;
 
 typedef struct {
@@ -75,6 +75,9 @@ uint8_t room_set_ready(room_manager_t *mgr,
                        int *out_started,
                        tcp_game_start_t *out_p1_start_net,
                        tcp_game_start_t *out_p2_start_net);
+
+/* Dong bo Elo moi (sau tran) vao thong tin nguoi choi dang o trong phong */
+void    room_set_player_elo(room_manager_t *mgr, uint32_t user_id, int32_t elo);
 
 uint8_t room_end_battle(room_manager_t *mgr, uint32_t room_id);
 

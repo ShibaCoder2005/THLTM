@@ -29,6 +29,7 @@ typedef struct {
 
 /* Lay thoi gian don dieu hien tai tinh bang mili-giay (CLOCK_MONOTONIC) */
 uint64_t util_now_ms(void);
+uint64_t util_now_us(void);
 
 /* Sinh session_token 32-bit khac 0 (dung OpenSSL RAND_bytes, fallback /dev/urandom) */
 uint32_t util_gen_session_token(void);
