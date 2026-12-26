@@ -2,13 +2,16 @@
 #define THLTM_UTILS_H
 
 /*
- * utils.h - Cac ham tien ich dung chung cho BKPvP Arena Server (THLTM)
+ * utils.h - Tiện ích dùng chung
  *
- * Bao gom:
- *   - Dong ho don dieu CLOCK_MONOTONIC (ms) cho 60Hz loop, timeout & RTT
- *   - So sanh sequence number 16-bit an toan khi wrap-around (65535 -> 0) cho UDP (STT 7)
- *   - Copy chuoi an toan co NUL-padding cho struct wire co dinh
- *   - Sticky input latch 3 frame cho cac phim hanh dong ngan (chem/skill) (STT 7)
+ *   - Đồng hồ đơn điệu CLOCK_MONOTONIC (không bị đổi khi chỉnh giờ hệ thống)
+ *   - So sánh số thứ tự 16 bit có quay vòng (65535 → 0)
+ *   - Copy chuỗi an toàn vào mảng cố định
+ *   - Sticky input: giữ phím hành động thêm 3 tick để cú bấm rất ngắn không bị mất
+ *
+ *        tick:        1        2        3        4
+ *        phím thật:  bấm J     -        -        -
+ *        server thấy: J        J        J        -
  */
 
 #include <stddef.h>
@@ -25,17 +28,17 @@ typedef struct {
     uint8_t skill_i_ttl;
 } sticky_input_t;
 
-/* Lay thoi gian don dieu hien tai tinh bang mili-giay (CLOCK_MONOTONIC) */
+/* Lấy thời gian đơn điệu hiện tại tính bằng mili giây (CLOCK_MONOTONIC) */
 uint64_t util_now_ms(void);
 uint64_t util_now_us(void);
 
-/* Tra ve 1 neu seq moi hon last_seq theo so hoc 16-bit wrap-around, nguoc lai 0 */
+/* Trả về 1 nếu seq mới hơn last_seq theo số học 16-bit quay vòng, ngược lại 0 */
 int util_seq_is_newer(uint16_t seq, uint16_t last_seq);
 
-/* Copy chuoi C vao buffer co dinh va dien '\0' cho toan bo byte du */
+/* Chép chuỗi C vào buffer cố định và điền '\0' cho toàn bộ byte dư */
 void util_copy_str(char *dst, size_t dst_size, const char *src);
 
-/* Ghi nhan va lay mau sticky input 3 frame cho nut chem/skill */
+/* Ghi nhận và lấy mẫu sticky input 3 khung cho nút chém/skill */
 void util_sticky_push(sticky_input_t *st, uint8_t pressed_buttons);
 uint8_t util_sticky_sample(sticky_input_t *st, uint8_t held_buttons);
 

@@ -4,6 +4,13 @@ import java.awt.event.KeyEvent;
 
 import main.input.InputState;
 
+/**
+ * Màn kết quả: W/S chọn, J hoặc Enter xác nhận.
+ * <pre>
+ *    mục 0: offline "Đấu lại"  | online "Ready" (xin rematch)
+ *    mục 1: offline "Về menu"  | online "Back"  (rời phòng)
+ * </pre>
+ */
 public class GameOverInputState implements InputState {
 
     @Override

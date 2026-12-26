@@ -6,6 +6,13 @@ import java.awt.event.KeyListener;
 import main.input.InputStateRouter;
 import net.Protocol;
 
+/**
+ * Nhận sự kiện bàn phím.
+ * <pre>
+ *    keyPressed  ─▶ InputStateRouter ─▶ lớp InputState ứng với gameState
+ *    keyReleased ─▶ xử lý tại đây (nhả phím giữ)
+ * </pre>
+ */
 public class KeyHandler implements KeyListener {
     GamePanel gp;
     private final InputStateRouter inputStateRouter;

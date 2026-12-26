@@ -1,3 +1,24 @@
+/*
+ * game_session.c - Trái tim của server: mô phỏng trận đấu 60Hz
+ *
+ * Một tick (16,67 ms) = một lần gọi battle_tick
+ *
+ *    ┌──────────────────────────────────────────────────────────────────────┐
+ *    │ [1] quá 3000 ms không nhận UDP?  ── có ──▶ kết thúc: DISCONNECT      │
+ *    │ [2] còn đếm ngược đầu trận?      ── có ──▶ giảm 1, dừng tại đây      │
+ *    │ [3] update_fighter(P1) ─▶ update_fighter(P2) ─▶ update_projectiles   │
+ *    │ [4] có người HP = 0?             ── có ──▶ kết thúc: KO              │
+ *    │ [5] Sudden Death hết 99 giây?    ── có ──▶ kết thúc: TIMEOUT         │
+ *    └──────────────────────────────────────────────────────────────────────┘
+ *
+ * Phím đến bất kỳ lúc nào qua battle_handle_udp (chỉ ghi nhớ), còn việc áp dụng
+ * phím chỉ xảy ra trong tick. P1 được cập nhật trước P2 nên khi hai bên cùng ra
+ * đòn kết liễu trong một tick, P1 thắng.
+ *
+ * Mục lục: [1] Hình học va chạm  [2] Quản lý trận  [3] Gói UDP
+ *          [4] Chiến đấu  [5] Tick  [6] Đóng gói snapshot
+ */
+
 #include "game_session.h"
 
 #include <arpa/inet.h>
@@ -5,6 +26,11 @@
 
 #include "net_udp.h"
 
+/* ══════════════════════════════════════════════════════════════════════════
+ *  [1] HÌNH HỌC VA CHẠM
+ * ══════════════════════════════════════════════════════════════════════════ */
+
+/* Hình chữ nhật: góc trên trái (x, y), rộng w, cao h */
 typedef struct {
     int x;
     int y;
@@ -12,6 +38,7 @@ typedef struct {
     int h;
 } rect_t;
 
+/* Hai hình chữ nhật có giao nhau không (chạm mép không tính là giao) */
 static int rects_overlap(rect_t a, rect_t b) {
     return (a.x < b.x + b.w &&
             a.x + a.w > b.x &&
@@ -19,6 +46,7 @@ static int rects_overlap(rect_t a, rect_t b) {
             a.y + a.h > b.y) ? 1 : 0;
 }
 
+/* Vùng va chạm 16x16 của đấu sĩ (cũng dùng cho viên đạn) */
 static rect_t fighter_solid_rect(int pos_x, int pos_y) {
     rect_t r;
     r.x = pos_x + SOLID_AREA_X;
@@ -28,6 +56,20 @@ static rect_t fighter_solid_rect(int pos_x, int pos_y) {
     return r;
 }
 
+/*
+ * Vùng chém: nối dài 30 px từ solidArea về phía đang quay mặt
+ *
+ *                     ┌──────┐
+ *                     │  UP  │ 16 x 30
+ *                     │      │
+ *           ┌─────────┼──────┼─────────┐
+ *           │  LEFT   │ ▓▓▓▓ │  RIGHT  │ 30 x 16
+ *           └─────────┼──────┼─────────┘
+ *                     │ DOWN │
+ *                     │      │
+ *                     └──────┘
+ *           ▓▓▓▓ = solidArea 16x16 của người chém
+ */
 static rect_t sword_hit_rect(const battle_slot_t *f) {
     rect_t r = fighter_solid_rect(f->pos_x, f->pos_y);
     switch (f->direction) {
@@ -52,6 +94,11 @@ static rect_t sword_hit_rect(const battle_slot_t *f) {
     return r;
 }
 
+/* ══════════════════════════════════════════════════════════════════════════
+ *  [2] QUẢN LÝ TRẬN
+ * ══════════════════════════════════════════════════════════════════════════ */
+
+/* Đặt đấu sĩ vào ô xuất phát: đầy máu, quay mặt vào nhau */
 static void init_slot(battle_slot_t *s, uint32_t user_id, int col, int row, uint8_t dir) {
     memset(s, 0, sizeof(*s));
     s->user_id = user_id;
@@ -67,6 +114,10 @@ void battle_mgr_init(battle_manager_t *bm) {
     memset(bm, 0, sizeof(*bm));
 }
 
+/*
+ * Tạo trận từ phòng:  tìm ô trống ─▶ chép thông tin phòng ─▶ nạp bản đồ,
+ * đặt 2 đấu sĩ ─▶ gán token. Trả NULL nếu hết ô.
+ */
 battle_session_t *battle_start(battle_manager_t *bm, const room_t *room,
                                uint8_t countdown_sec, uint64_t now_ms) {
     size_t i;
@@ -95,7 +146,7 @@ battle_session_t *battle_start(battle_manager_t *bm, const room_t *room,
     init_slot(&b->players[1], room->p2.user_id, P2_SPAWN_COL, P2_SPAWN_ROW, DIR_LEFT);
     for (i = 0; i < MAX_PLAYERS_PER_ROOM; i++) {
         b->players[i].session_token = room->player_tokens[i];
-        /* Tinh timeout ngay tu dau tran, ke ca khi client chua bao gio handshake */
+        /* Tính timeout ngay từ đầu trận, kể cả khi client chưa bao giờ handshake */
         b->players[i].last_udp_seen_ms = now_ms;
     }
     return b;
@@ -105,6 +156,7 @@ void battle_remove(battle_session_t *b) {
     memset(b, 0, sizeof(*b));
 }
 
+/* Gói UDP chỉ mang token: từ token suy ra cả trận lẫn người chơi */
 battle_session_t *battle_find_by_token(battle_manager_t *bm, uint32_t session_token,
                                        battle_slot_t **out_slot) {
     size_t i, p;
@@ -140,6 +192,11 @@ battle_session_t *battle_find_by_user(battle_manager_t *bm, uint32_t user_id) {
     return NULL;
 }
 
+/* ══════════════════════════════════════════════════════════════════════════
+ *  [3] GÓI UDP TỪ CLIENT (chỉ ghi nhớ, chưa mô phỏng)
+ * ══════════════════════════════════════════════════════════════════════════ */
+
+/* Bật biểu cảm 1..4 trong 120 tick (2 giây) */
 static void apply_emote(battle_slot_t *slot, uint8_t emote_id) {
     if (emote_id >= EMOTE_YAY && emote_id <= EMOTE_HAHAHA) {
         slot->emote_id = emote_id;
@@ -147,6 +204,18 @@ static void apply_emote(battle_slot_t *slot, uint8_t emote_id) {
     }
 }
 
+/*
+ * Luồng xử lý một gói (header đã đổi sang host byte order)
+ *
+ *    token ─▶ tìm trận + người chơi ── không thấy / trận xong ──▶ bỏ
+ *      ├─ HANDSHAKE           ─▶ ghi địa chỉ IP:cổng, trả HANDSHAKE_ACK
+ *      ├─ chưa từng handshake ─▶ bỏ
+ *      ├─ EMOTE               ─▶ bật biểu cảm
+ *      ├─ INPUT               ─▶ seq mới hơn? ── có ──▶ lưu phím đang giữ + sticky
+ *      └─ loại khác (HEARTBEAT) ─▶ chỉ làm mới last_udp_seen
+ *
+ * Sau handshake, địa chỉ nguồn không được kiểm tra lại: token là bằng chứng duy nhất.
+ */
 void battle_handle_udp(battle_manager_t *bm,
                        int udp_fd,
                        const struct sockaddr_in *src,
@@ -163,7 +232,7 @@ void battle_handle_udp(battle_manager_t *bm,
     }
 
     if (hdr_host->opcode == OP_UDP_HANDSHAKE) {
-        /* Slot do token quyet dinh; khong tin slot client tu khai trong payload */
+        /* Slot do token quyết định; không tin slot client tự khai trong payload */
         slot->udp_bound = 1u;
         slot->udp_addr = *src;
         slot->last_udp_seen_ms = now_ms;
@@ -200,6 +269,14 @@ void battle_handle_udp(battle_manager_t *bm,
     }
 }
 
+/* ══════════════════════════════════════════════════════════════════════════
+ *  [4] CHIẾN ĐẤU
+ * ══════════════════════════════════════════════════════════════════════════ */
+
+/*
+ * Trừ máu. Đang đỡ (BLOCKING) hoặc đang chết (DYING) thì không mất gì.
+ * HP về 0 ─▶ bỏ cờ ALIVE, bật DYING.
+ */
 static void apply_damage(battle_slot_t *target, int dmg) {
     if ((target->state_flags & (FSTATE_DYING | FSTATE_BLOCKING)) != 0) {
         return;
@@ -213,6 +290,12 @@ static void apply_damage(battle_slot_t *target, int dmg) {
     }
 }
 
+/*
+ * Sinh đạn tại vị trí người bắn, bay theo hướng đang quay mặt.
+ * Mỗi người có 2 slot cố định:  slot = owner*2 + (0: Fireball, 1: Plasma)
+ *
+ *    projs:  [0] P1 lửa   [1] P1 plasma   [2] P2 lửa   [3] P2 plasma
+ */
 static void spawn_projectile(battle_session_t *b, int owner, uint8_t proj_type) {
     int slot_idx = owner * 2 + ((proj_type == PROJ_PLASMA) ? 1 : 0);
     battle_proj_t *p = &b->projs[slot_idx];
@@ -236,6 +319,22 @@ static void spawn_projectile(battle_session_t *b, int owner, uint8_t proj_type) 
     }
 }
 
+/*
+ * Cập nhật một đấu sĩ trong 1 tick
+ *
+ *    đã chết? ─▶ bỏ qua
+ *    giảm hồi chiêu và thời gian emote
+ *    buttons = phím đang giữ  +  phím vừa bấm còn hạn (sticky)
+ *      ├─ [A] đang chém   ─▶ đếm frame (xem sơ đồ dưới)
+ *      ├─ [B] giữ BLOCK   ─▶ đứng đỡ
+ *      └─ [C] còn lại     ─▶ di chuyển ─▶ bấm chém, hoặc bắn nếu hết hồi chiêu
+ *    cuối cùng: đứng trên dung nham thì bị đốt
+ *
+ * Dòng thời gian một nhát chém
+ *    attack_counter:  1 ─── 5   6 ─────────────────── 25   26
+ *                    [ vung  ] [ trúng được 1 lần,      ] [ xong ]
+ *                              [ phá được đạn đối thủ   ]
+ */
 static void update_fighter(battle_session_t *b, int idx) {
     battle_slot_t *f = &b->players[idx];
     battle_slot_t *opp = &b->players[1 - idx];
@@ -257,6 +356,7 @@ static void update_fighter(battle_session_t *b, int idx) {
 
     buttons = util_sticky_sample(&f->sticky, f->buttons_held);
 
+    /* [A] đang chém: không đi, không đỡ được */
     if ((f->state_flags & FSTATE_ATTACKING) != 0) {
         f->attack_counter++;
         if (f->attack_counter <= ATTACK_WINDUP_TICKS) {
@@ -270,7 +370,8 @@ static void update_fighter(battle_session_t *b, int idx) {
                 f->attack_hit = 1u;
                 apply_damage(opp, mode_scale_damage(SWORD_DAMAGE, b->mode_flags));
             }
-            /* Chem kiem pha duoc dan doi thu */
+
+            /* Chém kiếm phá được đạn đối thủ */
             for (pi = 0; pi < MAX_PROJECTILES; pi++) {
                 battle_proj_t *p = &b->projs[pi];
                 if (p->active && p->owner != (uint8_t)idx && rects_overlap(slash, fighter_solid_rect(p->pos_x, p->pos_y))) {
@@ -283,11 +384,12 @@ static void update_fighter(battle_session_t *b, int idx) {
             f->attack_hit = 0;
             f->state_flags &= (uint8_t)(~FSTATE_ATTACKING);
         }
-    } else if ((buttons & BTN_BLOCK) != 0) {
+    } else if ((buttons & BTN_BLOCK) != 0) {  /* [B] đỡ đòn */
         f->state_flags |= (uint8_t)FSTATE_BLOCKING;
         f->sprite_num = 1u;
         f->sprite_counter = 0;
     } else {
+        /* [C] di chuyển / tấn công */
         int up    = (buttons & BTN_UP) != 0;
         int down  = (buttons & BTN_DOWN) != 0;
         int left  = (buttons & BTN_LEFT) != 0;
@@ -295,6 +397,10 @@ static void update_fighter(battle_session_t *b, int idx) {
 
         f->state_flags &= (uint8_t)(~FSTATE_BLOCKING);
 
+        /*
+         * Không đi chéo: ưu tiên up > down > left > right.
+         * Hai phím ngược nhau cùng lúc thì đứng yên.
+         */
         if ((up || down || left || right) && !(up && down) && !(left && right)) {
             int nx = f->pos_x;
             int ny = f->pos_y;
@@ -319,6 +425,7 @@ static void update_fighter(battle_session_t *b, int idx) {
                 f->sprite_counter = 0;
             }
 
+            /* Chỉ bước khi vị trí mới không đụng tường và không chồng lên đối thủ */
             if (!map_fighter_collides_solid(&b->map, nx, ny) &&
                 !rects_overlap(fighter_solid_rect(nx, ny), fighter_solid_rect(opp->pos_x, opp->pos_y))) {
                 f->pos_x = (int16_t)nx;
@@ -329,6 +436,7 @@ static void update_fighter(battle_session_t *b, int idx) {
             f->sprite_counter = 0;
         }
 
+        /* Ưu tiên: chém > Plasma > Fireball */
         if ((buttons & BTN_ATTACK) != 0) {
             f->state_flags |= (uint8_t)FSTATE_ATTACKING;
             f->attack_counter = 0;
@@ -351,6 +459,10 @@ static void update_fighter(battle_session_t *b, int idx) {
     }
 }
 
+/*
+ * Mỗi viên đạn: bay 1 bước ─▶ đụng tường? tắt ─▶ trúng đối thủ? trừ máu, tắt
+ * ─▶ hết thời gian sống? tắt.  (Đỡ đòn vẫn làm đạn biến mất nhưng không mất máu.)
+ */
 static void update_projectiles(battle_session_t *b) {
     size_t i;
     for (i = 0; i < MAX_PROJECTILES; i++) {
@@ -387,6 +499,10 @@ static void update_projectiles(battle_session_t *b) {
     }
 }
 
+/* ══════════════════════════════════════════════════════════════════════════
+ *  [5] TICK (thứ tự [1]..[5] như sơ đồ đầu file)
+ * ══════════════════════════════════════════════════════════════════════════ */
+
 void battle_tick(battle_session_t *b, uint64_t now_ms) {
     sudden_death_result_t sd;
     int p0_dead, p1_dead;
@@ -397,7 +513,7 @@ void battle_tick(battle_session_t *b, uint64_t now_ms) {
 
     b->server_tick++;
 
-    /* Kiem tra UDP timeout > 3000ms (gom ca nguoi chua tung handshake) */
+    /* [1] mất mạng: kể cả người chưa từng handshake. Cả hai mất thì hoà. */
     p0_dead = (now_ms > b->players[0].last_udp_seen_ms + UDP_TIMEOUT_MS);
     p1_dead = (now_ms > b->players[1].last_udp_seen_ms + UDP_TIMEOUT_MS);
     if (p0_dead || p1_dead) {
@@ -407,18 +523,20 @@ void battle_tick(battle_session_t *b, uint64_t now_ms) {
         return;
     }
 
-    /* Trong countdown: khoa di chuyen/tan cong, khong dem 99s Sudden Death */
+    /* [2] đếm ngược: khoá di chuyển/tấn công, chưa tính 99s Sudden Death */
     if (b->countdown_ticks > 0) {
         b->countdown_ticks--;
         return;
     }
 
+    /* [3] mô phỏng */
     b->battle_elapsed_ticks++;
 
     update_fighter(b, 0);
     update_fighter(b, 1);
     update_projectiles(b);
 
+    /* [4] KO */
     if (b->players[0].hp == 0 || b->players[1].hp == 0) {
         b->finished = 1u;
         b->end_reason = END_REASON_KO;
@@ -430,6 +548,7 @@ void battle_tick(battle_session_t *b, uint64_t now_ms) {
         return;
     }
 
+    /* [5] hết giờ */
     sd = mode_check_sudden_death(b->battle_elapsed_ticks, b->mode_flags,
                                  b->players[0].hp, b->players[1].hp);
     if (sd != SD_ONGOING) {
@@ -445,6 +564,7 @@ void battle_tick(battle_session_t *b, uint64_t now_ms) {
     }
 }
 
+/* Xử thua ngay (đầu hàng hoặc đứt TCP): người còn lại thắng */
 void battle_forfeit_user(battle_manager_t *bm, uint32_t user_id, uint8_t reason) {
     battle_session_t *b = battle_find_by_user(bm, user_id);
     if (b == NULL || b->finished) {
@@ -459,6 +579,11 @@ void battle_forfeit_user(battle_manager_t *bm, uint32_t user_id, uint8_t reason)
     }
 }
 
+/* ══════════════════════════════════════════════════════════════════════════
+ *  [6] ĐÓNG GÓI SNAPSHOT (64 byte, xem world_snapshot_pkt_t)
+ * ══════════════════════════════════════════════════════════════════════════ */
+
+/* Chỉ gửi những gì client cần để vẽ; toạ độ đổi sang big-endian */
 static void pack_fighter(const battle_slot_t *s, fighter_state_t *out_net) {
     memset(out_net, 0, sizeof(*out_net));
     out_net->pos_x          = (int16_t)htons((uint16_t)s->pos_x);

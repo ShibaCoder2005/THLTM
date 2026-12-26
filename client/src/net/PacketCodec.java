@@ -21,12 +21,24 @@ import net.PacketModels.RoomUpdate;
 import net.PacketModels.WorldSnapshot;
 
 /**
- * PacketCodec - Ma hoa / giai ma khung TCP & UDP theo dung ByteOrder.BIG_ENDIAN.
+ * PacketCodec - đổi qua lại giữa byte trên dây và đối tượng Java (BIG_ENDIAN).
+ * <pre>
+ *    đối tượng Java ──encode...()──▶ byte[] ──▶ server
+ *    đối tượng Java ◀──decode...()── byte[] ◀── server
+ *
+ *  Thứ tự đọc/ghi từng trường phải y hệt struct trong protocol/protocol.h.
+ *  ByteBuffer đọc tuần tự: đổi chỗ 2 dòng get() là sai cả gói.
+ * </pre>
  */
 public final class PacketCodec {
     private PacketCodec() {
     }
 
+    /* ══════════════════════════════════════════════════════════════════════════
+     *  [1] BĂM MẬT KHẨU VÀ CHUỖI CỐ ĐỊNH
+     * ══════════════════════════════════════════════════════════════════════════ */
+
+    /* Mật khẩu được băm ngay tại client; server chỉ thấy 64 ký tự hex */
     public static String sha256Hex(String plain) {
         try {
             MessageDigest md = MessageDigest.getInstance("SHA-256");
@@ -41,6 +53,7 @@ public final class PacketCodec {
         }
     }
 
+    /* Chuỗi -> mảng cố định, đệm 0; luôn chừa 1 byte 0 kết thúc */
     public static byte[] padString(String text, int size) {
         byte[] out = new byte[size];
         if (text == null || size <= 0) {
@@ -66,6 +79,11 @@ public final class PacketCodec {
         return ByteBuffer.wrap(data).order(ByteOrder.BIG_ENDIAN);
     }
 
+    /* ══════════════════════════════════════════════════════════════════════════
+     *  [2] TCP: header và payload
+     * ══════════════════════════════════════════════════════════════════════════ */
+
+    /* [magic 1][opcode 1][status 1][seq 1][length 4] */
     public static byte[] encodeTcpHeader(int opcode, int status, int seq, int payloadLen) {
         ByteBuffer buf = ByteBuffer.allocate(Protocol.TCP_HEADER_LEN).order(ByteOrder.BIG_ENDIAN);
         buf.put((byte) Protocol.TCP_MAGIC);
@@ -223,6 +241,11 @@ public final class PacketCodec {
         return new ChatMessage(sender, text);
     }
 
+    /* ══════════════════════════════════════════════════════════════════════════
+     *  [3] UDP: mỗi gói = [0x55][opcode][seq 2][token 4] + payload
+     * ══════════════════════════════════════════════════════════════════════════ */
+
+    /* payload 1 byte slot (server bỏ qua, slot do token quyết định) */
     public static byte[] encodeUdpHandshake(int seq, int sessionToken, int slot) {
         ByteBuffer buf = ByteBuffer.allocate(Protocol.UDP_HEADER_LEN + 1).order(ByteOrder.BIG_ENDIAN);
         buf.put((byte) Protocol.UDP_MAGIC);
@@ -285,11 +308,12 @@ public final class PacketCodec {
         int attackCounter = buf.get() & 0xFF;
         int skillCooldown = buf.get() & 0xFF;
         int emoteId = buf.get() & 0xFF;
-        buf.get(); // reserved
+        buf.get(); // dự trữ
         return new FighterState(posX, posY, hp, direction, stateFlags,
                 spriteNum, attackCounter, skillCooldown, emoteId);
     }
 
+    /* 64 byte: tick 4 | remaining 2 | map 1 | mode 1 | P1 12 | P2 12 | 4 đạn x 8 */
     public static WorldSnapshot decodeWorldSnapshot(int seq, byte[] data, int offset, int length) {
         if (length != 64) {
             return null;

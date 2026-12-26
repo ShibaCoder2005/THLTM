@@ -3,6 +3,9 @@ package object;
 import entity.Entity;
 import main.GamePanel;
 
+/**
+ * Khiên gỗ (trang bị hiển thị; đỡ đòn do cờ blocking quyết định).
+ */
 public class OBJ_Shield_Wood extends Entity {
 
     public OBJ_Shield_Wood(GamePanel gp) {

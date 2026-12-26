@@ -3,6 +3,9 @@ package entity;
 import java.awt.Graphics2D;
 import java.awt.image.BufferedImage;
 
+/**
+ * Thành phần vẽ mặc định: chọn khung theo hướng rồi vẽ.
+ */
 class EntityRenderComponent {
 
     void draw(Entity entity, Graphics2D g2) {

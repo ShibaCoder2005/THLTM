@@ -3,6 +3,19 @@ package main;
 import entity.Entity;
 import entity.Fighter;
 
+/**
+ * Va chạm cho chế độ OFFLINE (online thì server tính).
+ * <pre>
+ *    checkTile   : xét 2 ô mà cạnh trước sẽ chạm sau khi bước thêm speed px
+ *
+ *         ┌──────┐ ┊
+ *         │solid │▶┊ speed        ┊ = vị trí cạnh trước sau bước
+ *         └──────┘ ┊
+ *
+ *    checkFighter: dịch solidArea về phía trước rồi xét giao với đối thủ
+ *    checkEntity : như trên, với mọi viên đạn (không lọc chủ của đạn)
+ * </pre>
+ */
 public class CollisionChecker {
     GamePanel gp;
 
@@ -86,6 +99,7 @@ public class CollisionChecker {
         return col < 0 || row < 0 || col >= gp.maxWorldCol || row >= gp.maxWorldRow;
     }
 
+    /* Đổi solidArea sang toạ độ bản đồ để so giao; xong phải resetSolidArea */
     private void projectSolidArea(Entity entity) {
         entity.physics.solidArea.x = entity.position.worldX + entity.physics.solidArea.x;
         entity.physics.solidArea.y = entity.position.worldY + entity.physics.solidArea.y;

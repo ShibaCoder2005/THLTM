@@ -1,8 +1,12 @@
 package net;
 
 /**
- * Protocol - Single Source of Truth phia Java Client, doi chieu 1-1 voi protocol/protocol.h.
- * Moi so nguyen nhieu byte tren day truyen (wire) deu dung BIG-ENDIAN.
+ * Protocol - hằng số giao thức phía client, CHÉP TAY từ protocol/protocol.h.
+ * <pre>
+ *    protocol.h  ═══ sửa ở đây ═══▶  phải sửa theo: Protocol.java, PacketCodec.java
+ *                 (không có kiểm tra tự động; lệch nhau sẽ chỉ lộ ra khi chạy)
+ * </pre>
+ * Mọi số nhiều byte trên dây là BIG-ENDIAN.
  */
 public final class Protocol {
     private Protocol() {
@@ -37,7 +41,7 @@ public final class Protocol {
     public static final int HEARTBEAT_INTERVAL_MS = 500;
     public static final int PING_INTERVAL_MS = 1000;
 
-    /* Gameplay constants */
+    /* Hằng số gameplay */
     public static final int ARENA_COLS = 20;
     public static final int ARENA_ROWS = 12;
     public static final int TILE_SIZE = 64;
@@ -51,13 +55,13 @@ public final class Protocol {
     public static final int MODE_DOUBLE_DAMAGE = 0x02;
     public static final int SUDDEN_DEATH_SEC = 99;
 
-    /* Directions */
+    /* Hướng quay mặt */
     public static final int DIR_UP = 0;
     public static final int DIR_DOWN = 1;
     public static final int DIR_LEFT = 2;
     public static final int DIR_RIGHT = 3;
 
-    /* Buttons bitmask */
+    /* Bitmask phím bấm */
     public static final int BTN_UP = 1 << 0;
     public static final int BTN_DOWN = 1 << 1;
     public static final int BTN_LEFT = 1 << 2;
@@ -67,37 +71,37 @@ public final class Protocol {
     public static final int BTN_SKILL_I = 1 << 6;
     public static final int BTN_BLOCK = 1 << 7;
 
-    /* Fighter state flags */
+    /* Cờ trạng thái đấu sĩ */
     public static final int FSTATE_ALIVE = 1 << 0;
     public static final int FSTATE_ATTACKING = 1 << 1;
     public static final int FSTATE_BLOCKING = 1 << 2;
     public static final int FSTATE_DYING = 1 << 3;
     public static final int FSTATE_BURNING = 1 << 4;
 
-    /* Projectile types */
+    /* Loại đạn */
     public static final int PROJ_NONE = 0;
     public static final int PROJ_FIREBALL = 1;
     public static final int PROJ_PLASMA = 2;
 
-    /* Room status */
+    /* Trạng thái phòng */
     public static final int ROOM_WAITING = 0;
     public static final int ROOM_FULL = 1;
     public static final int ROOM_IN_BATTLE = 2;
 
-    /* End reasons */
+    /* Lý do kết thúc trận */
     public static final int END_REASON_KO = 0;
     public static final int END_REASON_TIMEOUT = 1;
     public static final int END_REASON_SURRENDER = 2;
     public static final int END_REASON_DISCONNECT = 3;
 
-    /* Emotes */
+    /* Biểu cảm */
     public static final int EMOTE_NONE = 0;
     public static final int EMOTE_YAY = 1;
     public static final int EMOTE_AW = 2;
     public static final int EMOTE_THANKS = 3;
     public static final int EMOTE_HAHAHA = 4;
 
-    /* Status codes */
+    /* Mã trạng thái */
     public static final int STATUS_OK = 0;
     public static final int STATUS_ERR_INVALID = 1;
     public static final int STATUS_ERR_EXISTS = 2;
@@ -109,7 +113,7 @@ public final class Protocol {
     public static final int STATUS_ERR_BAD_STATE = 8;
     public static final int STATUS_ERR_INTERNAL = 9;
 
-    /* TCP opcodes */
+    /* Opcode TCP */
     public static final int OP_TCP_REGISTER_REQ = 0x01;
     public static final int OP_TCP_REGISTER_RESP = 0x02;
     public static final int OP_TCP_LOGIN_REQ = 0x03;
@@ -137,7 +141,7 @@ public final class Protocol {
     public static final int OP_TCP_LEADERBOARD_RESP = 0x34;
     public static final int OP_TCP_CHAT_MSG = 0x35;
 
-    /* UDP opcodes */
+    /* Opcode UDP */
     public static final int OP_UDP_HANDSHAKE = 0x40;
     public static final int OP_UDP_HANDSHAKE_ACK = 0x41;
     public static final int OP_UDP_INPUT = 0x42;
@@ -147,6 +151,7 @@ public final class Protocol {
     public static final int OP_UDP_PING = 0x46;
     public static final int OP_UDP_PONG = 0x47;
 
+    /* Các hàm đổi mã số thành chữ để hiển thị */
     public static String directionToString(int dir) {
         return switch (dir) {
             case DIR_UP -> "up";
@@ -157,6 +162,7 @@ public final class Protocol {
         };
     }
 
+    /* <900 Bronze | 900 Silver | 1100 Gold | 1300 Platinum | 1500 Diamond | 1700+ Master */
     public static String rankTier(int elo) {
         if (elo < 900) {
             return "Bronze";

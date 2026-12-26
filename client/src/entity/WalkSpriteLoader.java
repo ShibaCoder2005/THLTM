@@ -3,7 +3,8 @@ package entity;
 import java.awt.image.BufferedImage;
 
 /**
- * Nạp sprite đi bộ: frame 1 đứng im, 2 bước trái, 3 bước phải (fallback nếu thiếu file).
+ * Nạp ảnh đi bộ: {basePath}{Hướng}{1,2,3}.png
+ * <pre>   thiếu khung 3 ─▶ dùng khung 2 ─▶ thiếu nữa ─▶ dùng khung 1</pre>
  */
 public final class WalkSpriteLoader {
 

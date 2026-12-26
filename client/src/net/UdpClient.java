@@ -11,11 +11,21 @@ import java.util.function.Consumer;
 import net.PacketModels.WorldSnapshot;
 
 /**
- * UdpClient - Kenh UDP 60Hz (port 5501):
- *   - Handshake kem session_token
- *   - Loc goi OP_UDP_SNAPSHOT tre bang (short)(seq - lastSeq) <= 0
- *   - Sticky input latch 3 frame cho phim chem/skill
- *   - Heartbeat 500ms & RTT Ping/Pong 1000ms
+ * UdpClient - kênh thời gian thực (port 5501), chỉ tồn tại trong một trận.
+ * <pre>
+ *  GỬI  (game thread gọi tickSend 60 lần/giây)
+ *    chưa nhận ACK?  ─▶ gửi HANDSHAKE (lặp lại vì UDP có thể mất)
+ *    buttons = phím đang giữ + phím chém/skill còn hạn (giữ 3 tick)
+ *    gửi INPUT (kèm emote đang chờ)
+ *    mỗi 1000 ms     ─▶ gửi PING
+ *
+ *  NHẬN (luồng "bkpvp-udp-reader")
+ *    magic 0x55? ─┬─ HANDSHAKE_ACK ─▶ ngừng gửi handshake
+ *                 ├─ PONG          ─▶ RTT = bây giờ - timestamp trong gói
+ *                 └─ SNAPSHOT      ─▶ seq mới hơn? ─▶ giải mã ─▶ onSnapshot
+ *
+ *  Client KHÔNG gửi HEARTBEAT: INPUT 60Hz đã đủ để server biết còn kết nối.
+ * </pre>
  */
 public class UdpClient {
     private final DatagramSocket socket;
@@ -66,6 +76,7 @@ public class UdpClient {
         return handshakeAcked.get();
     }
 
+    /* Sticky input: bấm chém/skill rất nhanh vẫn nằm trong 3 gói INPUT liên tiếp */
     public synchronized void latchActionButtons(int pressedButtons) {
         if ((pressedButtons & Protocol.BTN_ATTACK) != 0) {
             attackLatch = Protocol.STICKY_LATCH_FRAMES;
@@ -78,6 +89,7 @@ public class UdpClient {
         }
     }
 
+    /* Gửi EMOTE ngay, đồng thời gắn vào gói INPUT kế tiếp phòng khi gói này mất */
     public synchronized void queueEmote(int emoteId) {
         if (emoteId >= Protocol.EMOTE_YAY && emoteId <= Protocol.EMOTE_HAHAHA) {
             pendingEmote = emoteId;
@@ -91,6 +103,7 @@ public class UdpClient {
         }
     }
 
+    /* Được gọi mỗi tick game khi đang đấu */
     public synchronized void tickSend(int heldButtons) {
         if (!running.get()) {
             return;
@@ -136,6 +149,7 @@ public class UdpClient {
         }
     }
 
+    /* Timeout 250 ms để vòng lặp kiểm tra được cờ running */
     private void recvLoop() {
         byte[] buf = new byte[Protocol.MAX_UDP_PACKET];
         while (running.get()) {
@@ -166,6 +180,7 @@ public class UdpClient {
                     pingMs.set((int) rtt);
                 }
             } else if (opcode == Protocol.OP_UDP_SNAPSHOT && pkt.getLength() == Protocol.UDP_HEADER_LEN + 64) {
+                /* Ép về short để so sánh đúng cả khi seq quay vòng 65535 -> 0 */
                 if (hasSnapshotSeq && (short) (pktSeq - lastSnapshotSeq) <= 0) {
                     continue;
                 }

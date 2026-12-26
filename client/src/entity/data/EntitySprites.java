@@ -2,6 +2,9 @@ package entity.data;
 
 import java.awt.image.BufferedImage;
 
+/**
+ * Ảnh 4 hướng x 3 khung, cùng 4 ảnh vệt chém.
+ */
 public class EntitySprites {
     public BufferedImage up1, up2, up3;
     public BufferedImage down1, down2, down3;

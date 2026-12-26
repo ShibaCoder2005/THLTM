@@ -2,11 +2,15 @@
 #define THLTM_ELO_H
 
 /*
- * elo.h - Tinh diem Elo & luu lich su tran dau SQLite3 (STT 11)
+ * elo.h - Điểm Elo, lịch sử trận, bảng xếp hạng (STT 11, 12)
  *
- *   - Cong thuc Elo chuan: K = ELO_K_FACTOR (32), diem mac dinh 1000, san toi thieu 0
- *   - Cap nhat DB SQLite3 trong transaction (BEGIN IMMEDIATE ... COMMIT / ROLLBACK)
- *   - Truy van Top 10 Leaderboard (ORDER BY elo_rating DESC, wins DESC)
+ *   Công thức (K = 32, khởi điểm 1000, không âm):
+ *
+ *       E1   = 1 / (1 + 10^((R2 - R1) / 400))        xác suất P1 thắng theo lý thuyết
+ *       R1'  = R1 + K x (S1 - E1)                    S1 = 1 thắng, 0.5 hoà, 0 thua
+ *
+ *   Ví dụ 1000 gặp 1000:  E1 = 0.5  →  thắng +16 (1016), thua -16 (984), hoà 0.
+ *   Thắng người mạnh hơn được nhiều điểm hơn.
  */
 
 #include <sqlite3.h>
@@ -18,7 +22,7 @@
 typedef struct {
     uint32_t p1_id;
     uint32_t p2_id;
-    uint32_t winner_id;   /* 0 neu hoa */
+    uint32_t winner_id;   /* 0 nếu hoà */
     uint8_t  p1_hp;
     uint8_t  p2_hp;
     uint8_t  map_id;
@@ -26,7 +30,7 @@ typedef struct {
     uint8_t  end_reason;  /* END_REASON_* */
 } elo_match_record_t;
 
-/* Toan hoc Elo thuan C99 */
+/* Toán học Elo thuần C99 */
 double      elo_expected_score(int rating_a, int rating_b);
 void        elo_calculate(int r1, int r2, double score1,
                           int *out_new_r1, int *out_new_r2,
@@ -35,9 +39,9 @@ void        elo_pack_update(int32_t old_elo, int32_t new_elo, int32_t delta,
                             tcp_elo_update_t *out_net);
 
 /*
- * Ghi nhan ket qua tran dau va cap nhat Elo cho ca 2 nguoi choi trong 1 transaction.
- * out_p1_host / out_p2_host: nhan old_elo, new_elo, delta theo host byte order.
- * Tra ve 0 neu thanh cong, -1 neu loi.
+ * Ghi nhận kết quả trận đấu và cập nhật Elo cho cả 2 người chơi trong 1 transaction.
+ * out_p1_host / out_p2_host: nhận old_elo, new_elo, delta theo host byte order.
+ * Trả về 0 nếu thành công, -1 nếu lỗi.
  */
 int elo_db_record_match(sqlite3 *db,
                         const elo_match_record_t *rec,
@@ -45,8 +49,8 @@ int elo_db_record_match(sqlite3 *db,
                         tcp_elo_update_t *out_p2_host);
 
 /*
- * Lay bang xep hang Top N (big-endian san sang gui qua OP_TCP_LEADERBOARD_RESP).
- * Tra ve 0 neu thanh cong, -1 neu loi.
+ * Lấy bảng xếp hạng Top N (đã big-endian, sẵn sàng gửi qua OP_TCP_LEADERBOARD_RESP).
+ * Trả về 0 nếu thành công, -1 nếu lỗi.
  */
 int elo_db_get_leaderboard(sqlite3 *db,
                            tcp_leaderboard_entry_t *out_net,

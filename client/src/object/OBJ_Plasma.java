@@ -3,6 +3,10 @@ package object;
 import entity.Projectile;
 import main.GamePanel;
 
+/**
+ * Skill I.
+ * <pre>   damage 12 | speed 7 px/khung | sống 75 khung | 1 cặp ảnh dùng cho mọi hướng</pre>
+ */
 public class OBJ_Plasma extends Projectile {
 
     public OBJ_Plasma(GamePanel gp) {

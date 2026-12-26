@@ -28,7 +28,16 @@ import net.PacketModels.RoomInfo;
 import net.Protocol;
 
 /**
- * LobbyPanel - Sanh cho (thong tin user, danh sach 20 phong, tao/vao phong, chat Lobby, Leaderboard).
+ * Sảnh chờ.
+ * <pre>
+ * ┌────────────────────────────────────────────────────────────────────────┐
+ * │ user | Elo (rank) | W/L   [Lam moi][Tao phong][Vao phong][BXH][Out]    │
+ * │ ──────────────────────────────────────────┬─────────────────────────── │
+ * │ ID | Ten phong | Nguoi | Map | Che do     │ Chat Lobby                 │
+ * │  1 | ...       | 1/2   | ... | ...        │ a: xin chào                │
+ * │           (tối đa 20 phòng)               │ [ nhập tin ... ] [Gui]     │
+ * └────────────────────────────────────────────────────────────────────────┘
+ * </pre>
  */
 public class LobbyPanel extends JPanel {
     public interface Actions {

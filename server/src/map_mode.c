@@ -1,7 +1,19 @@
+/*
+ * map_mode.c - Hai bản đồ tích hợp, va chạm ô, chế độ chơi
+ *
+ * Bảng mã ô: xem map_mode.h.
+ * Phải khớp với client/res/maps/arena.txt và volcano.txt (unit test đối chiếu).
+ */
+
 #include "map_mode.h"
 
 #include <string.h>
 
+/* ══════════════════════════════════════════════════════════════════════════
+ *  [1] BẢN ĐỒ (1 = tường, 2 = trang trí, 3 = cột, 4 = dung nham)
+ * ══════════════════════════════════════════════════════════════════════════ */
+
+/* Map 0: Classic Arena - sân phẳng, 2 khối tường 2x2 ở giữa */
 static const uint8_t BUILTIN_CLASSIC_ARENA[ARENA_ROWS][ARENA_COLS] = {
     {1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1},
     {1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1},
@@ -17,6 +29,7 @@ static const uint8_t BUILTIN_CLASSIC_ARENA[ARENA_ROWS][ARENA_COLS] = {
     {1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1}
 };
 
+/* Map 1: Volcano Lava - có các vũng dung nham (4) */
 static const uint8_t BUILTIN_VOLCANO_LAVA[ARENA_ROWS][ARENA_COLS] = {
     {1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1},
     {1,0,0,0,0,2,4,4,2,0,0,2,4,4,2,0,0,0,0,1},
@@ -41,6 +54,11 @@ void map_load_builtin(arena_map_t *map, uint8_t map_id) {
     }
 }
 
+/* ══════════════════════════════════════════════════════════════════════════
+ *  [2] VA CHẠM
+ * ══════════════════════════════════════════════════════════════════════════ */
+
+/* Ngoài bản đồ coi như tường */
 int map_is_solid_tile(const arena_map_t *map, int col, int row) {
     uint8_t id;
 
@@ -58,6 +76,13 @@ int map_is_lava_tile(const arena_map_t *map, int col, int row) {
     return (map->tiles[row][col] == (uint8_t)TILE_LAVA_ID) ? 1 : 0;
 }
 
+/*
+ * Kiểm tra 4 góc của solidArea 16x16
+ *
+ *    (left_col, top_row)    ●────────● (right_col, top_row)
+ *                           │ 16x16  │    một góc chạm tường ─▶ va chạm
+ *    (left_col, bottom_row) ●────────● (right_col, bottom_row)
+ */
 static void fighter_solid_bounds(int pos_x, int pos_y,
                                  int *left_col, int *right_col,
                                  int *top_row, int *bottom_row) {
@@ -92,10 +117,20 @@ int map_fighter_on_lava(const arena_map_t *map, int pos_x, int pos_y) {
         map_is_lava_tile(map, rc, br);
 }
 
+/* ══════════════════════════════════════════════════════════════════════════
+ *  [3] CHẾ ĐỘ CHƠI
+ * ══════════════════════════════════════════════════════════════════════════ */
+
 int mode_scale_damage(int base_damage, uint8_t mode_flags) {
     return ((mode_flags & MODE_DOUBLE_DAMAGE) != 0) ? (base_damage * 2) : base_damage;
 }
 
+/*
+ * Dung nham: đứng liên tục đủ 30 tick thì mất 2 HP
+ *
+ *    tick trên lava:  1 ........ 30 (-2 HP)  1 ........ 30 (-2 HP)
+ *    bước ra ngoài  :  bộ đếm về 0, tắt cờ BURNING
+ */
 int mode_tick_lava(const arena_map_t *map,
                    int pos_x,
                    int pos_y,
@@ -125,6 +160,7 @@ int mode_tick_lava(const arena_map_t *map,
     return 0;
 }
 
+/* Số giây còn lại để hiển thị (0 nếu không phải Sudden Death) */
 uint16_t mode_remaining_sec(uint32_t elapsed_ticks, uint8_t mode_flags) {
     uint32_t elapsed_sec;
 
@@ -138,6 +174,7 @@ uint16_t mode_remaining_sec(uint32_t elapsed_ticks, uint8_t mode_flags) {
     return (uint16_t)(SUDDEN_DEATH_SEC - elapsed_sec);
 }
 
+/* Hết 99 giây: ai nhiều máu hơn thắng, bằng nhau thì hoà */
 sudden_death_result_t mode_check_sudden_death(uint32_t elapsed_ticks,
                                               uint8_t mode_flags,
                                               uint8_t p1_hp,

@@ -1,7 +1,24 @@
 package net;
 
 /**
- * PacketModels - Cac kieu du lieu Java tuong ung 1-1 voi struct wire trong protocol.h.
+ * PacketModels - mỗi record ứng với một struct trong protocol.h.
+ * <pre>
+ * ┌──────────────────┬─────────────────────────┬───────┐
+ * │ record           │ struct C                │ chiều │
+ * ├──────────────────┼─────────────────────────┼───────┤
+ * │ LoginResp        │ tcp_login_resp_t        │ S→C   │
+ * │ RoomInfo         │ tcp_room_info_t         │ S→C   │
+ * │ RoomUpdate       │ tcp_room_update_t       │ S→C   │
+ * │ GameStart        │ tcp_game_start_t        │ S→C   │
+ * │ GameOver         │ tcp_game_over_t         │ S→C   │
+ * │ EloUpdate        │ tcp_elo_update_t        │ S→C   │
+ * │ LeaderboardEntry │ tcp_leaderboard_entry_t │ S→C   │
+ * │ ChatMessage      │ tcp_chat_msg_t          │ C↔S   │
+ * │ FighterState     │ fighter_state_t         │ S→C   │
+ * │ ProjectileState  │ projectile_state_t      │ S→C   │
+ * │ WorldSnapshot    │ world_snapshot_pkt_t    │ S→C   │
+ * └──────────────────┴─────────────────────────┴───────┘
+ * </pre>
  */
 public final class PacketModels {
     private PacketModels() {

@@ -10,6 +10,15 @@ import main.PauseInputState;
 import main.PlayInputState;
 import main.TitleInputState;
 
+/**
+ * Chọn bộ xử lý phím theo gameState.
+ * <pre>
+ *    gameState ─┬─ title    ─▶ TitleInputState
+ *               ├─ play     ─▶ PlayInputState
+ *               ├─ pause    ─▶ PauseInputState
+ *               └─ gameOver ─▶ GameOverInputState
+ * </pre>
+ */
 public class InputStateRouter {
 
     private final Map<Integer, InputState> statesByGameState = new HashMap<>();

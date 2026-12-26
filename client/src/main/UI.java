@@ -14,6 +14,24 @@ import javax.imageio.ImageIO;
 import entity.Fighter;
 import net.Protocol;
 
+/**
+ * Vẽ mọi lớp chữ và thanh máu đè lên bản đồ.
+ * <pre>
+ *  draw() theo gameState:
+ *    title ─▶ menu | play ─▶ HUD | pause ─▶ HUD + "Tạm Dừng" | gameOver ─▶ kết quả
+ *
+ *  HUD khi đang đấu:
+ * ┌───────────────────────────────────────────────────────────────────┐
+ * │  P1                          99s                           P2     │
+ * │  [██████████░░░]            x2 DMG               [████████░░░░░]  │
+ * │                                                                   │
+ * │  thông báo sát thương (offline)                                   │
+ * │                               3  (đếm ngược)                      │
+ * │                                                                   │
+ * │  gợi ý phím                                          Ping: 5 ms   │
+ * └───────────────────────────────────────────────────────────────────┘
+ * </pre>
+ */
 public class UI {
     GamePanel gp;
     Graphics2D g2;
@@ -68,6 +86,7 @@ public class UI {
         }
     }
 
+    /* Chỉ online: ping, đồng hồ Sudden Death, nhãn x2, số đếm ngược */
     private void drawOnlineHud() {
         int ping = gp.netManager != null ? gp.netManager.getPingMs() : 0;
         g2.setFont(g2.getFont().deriveFont(Font.BOLD, 20f));
@@ -132,6 +151,7 @@ public class UI {
         g2.setStroke(new BasicStroke(1));
     }
 
+    /* Mỗi thông báo sống 120 khung (2 giây) */
     public void drawMessage() {
         int messageX = gp.tileSize;
         int messageY = gp.tileSize * 4;

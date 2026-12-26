@@ -6,6 +6,10 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.net.URL;
 
+/**
+ * Tìm tài nguyên theo 2 bước.
+ * <pre>   [1] classpath (khi đóng gói jar) ─▶ không có ─▶ [2] thư mục res/ cạnh chương trình</pre>
+ */
 public class ResourceLoader {
     private static final String FALLBACK_ROOT = "res";
 

@@ -6,6 +6,21 @@ import javax.sound.sampled.AudioSystem;
 import javax.sound.sampled.Clip;
 import javax.sound.sampled.FloatControl;
 
+/**
+ * Phát âm thanh theo chỉ số.
+ * <pre>
+ * ┌────────┬─────────────────┬────────────────────────┐
+ * │ chỉ số │ file            │ dùng khi               │
+ * ├────────┼─────────────────┼────────────────────────┤
+ * │ 0      │ FinalBattle.wav │ nhạc nền               │
+ * │ 5      │ hitmonster.wav  │ đánh trúng             │
+ * │ 7      │ swingweapon.wav │ vung kiếm              │
+ * │ 9      │ cursor.wav      │ di chuyển con trỏ menu │
+ * │ 10     │ burning.wav     │ bắn skill              │
+ * │ 12     │ gameover.wav    │ kết thúc trận          │
+ * └────────┴─────────────────┴────────────────────────┘
+ * </pre>
+ */
 public class Sound {
     Clip clip;
     URL soundUrl[] = new URL[30];

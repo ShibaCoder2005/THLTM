@@ -2,8 +2,11 @@
 #define THLTM_NET_UDP_H
 
 /*
- * net_udp.h - Dong goi udp_header_t (big-endian) + payload va gui bang sendto()
- * payload_len toi da MAX_UDP_PACKET - UDP_HEADER_LEN.
+ * net_udp.h - Đóng gói và gửi một gói UDP (STT 7)
+ *
+ *    udp_header_t (8B, big-endian)  +  payload  ──sendto──▶  client
+ *    payload tối đa MAX_UDP_PACKET - 8 = 504 byte.
+ *    Gửi xong không chờ, không gửi lại: snapshot sau sẽ thay thế gói bị mất.
  */
 
 #include <netinet/in.h>

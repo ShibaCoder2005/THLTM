@@ -14,6 +14,16 @@ import main.ResourceLoader;
 import main.UtilityTool;
 import net.Protocol;
 
+/**
+ * Nạp loại ô và 2 bản đồ, vẽ nền.
+ * <pre>
+ *    res/maps/tiledate.txt : cặp dòng (tên ảnh, true/false chặn đường)
+ *    res/maps/arena.txt    : 12 dòng x 20 số   ─▶ map 0
+ *    res/maps/volcano.txt  : 12 dòng x 20 số   ─▶ map 1  (4 = dung nham, vẽ bằng code)
+ *
+ *  Sửa file map thì phải sửa bản đồ tích hợp trong server/src/map_mode.c.
+ * </pre>
+ */
 public class TileManager {
     GamePanel gp;
     public Tile[] tile;
@@ -94,7 +104,7 @@ public class TileManager {
 
         tile[index] = new Tile();
         tile[index].image = img;
-        tile[index].collision = false; // Walkable hazard (-2 HP / 30 ticks on server)
+        tile[index].collision = false; // Ô nguy hiểm vẫn đi qua được (server trừ 2 HP mỗi 30 tick)
     }
 
     public void setup(int index, String imageName, boolean collision) {

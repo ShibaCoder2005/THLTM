@@ -4,6 +4,9 @@ import java.awt.event.KeyEvent;
 
 import main.input.InputState;
 
+/**
+ * Đang tạm dừng: chỉ nhận phím P để chơi tiếp.
+ */
 public class PauseInputState implements InputState {
 
     @Override

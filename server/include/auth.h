@@ -2,12 +2,14 @@
 #define THLTM_AUTH_H
 
 /*
- * auth.h - Quan ly phien ket noi, xac thuc & Ring Buffer Chat Lobby (STT 3, 4, 14)
+ * auth.h - Phiên kết nối, đăng ký / đăng nhập, lịch sử chat sảnh (STT 3, 4, 14)
  *
- *   - Toi da MAX_ONLINE_USERS (64) ket noi dong thoi
- *   - Chong dang nhap dup cung tai khoan (STATUS_ERR_ALREADY_ON)
- *   - Ring Buffer tinh trong RAM luu LOBBY_CHAT_HISTORY_MAX (30) tin nhan chat Lobby
- *     (khong malloc, an toan AddressSanitizer, phat lai khi Login hoac quay ve Lobby)
+ *   main.c ──▶ auth.c ──▶ db.c (SQLite)
+ *                 │
+ *                 └──▶ net_tcp (mỗi phiên sở hữu 1 tcp_conn_t)
+ *
+ *   - Tối đa MAX_ONLINE_USERS = 64 kết nối cùng lúc (mảng tĩnh, không malloc).
+ *   - 1 tài khoản chỉ đăng nhập được ở 1 kết nối (STATUS_ERR_ALREADY_ON).
  */
 
 #include <stddef.h>
@@ -17,6 +19,16 @@
 #include "net_tcp.h"
 #include "protocol.h"
 
+/*
+ * Vòng đời một phiên
+ *
+ *    kết nối TCP        đăng nhập          tạo / vào phòng      cả 2 Ready
+ *   ────────────▶ UNAUTH ─────────▶ IN_LOBBY ──────────▶ IN_ROOM ────────▶ IN_BATTLE
+ *                   ▲                  │  ▲                 │  ▲              │
+ *                   └──── đăng xuất ───┘  └──── rời phòng ──┘  └── hết trận ──┘
+ *
+ *   Mất kết nối TCP ở bất kỳ trạng thái nào: xoá phiên (xem disconnect_client trong main.c).
+ */
 typedef enum {
     SESS_UNAUTH    = 0,
     SESS_IN_LOBBY  = 1,
@@ -24,8 +36,9 @@ typedef enum {
     SESS_IN_BATTLE = 3
 } session_state_t;
 
+/* Một ô trong bảng phiên: 1 kết nối TCP = 1 client_session_t */
 typedef struct {
-    uint8_t         active;
+    uint8_t         active;  /* ô này đang được dùng */
     int             fd;
     tcp_conn_t      conn;
     session_state_t state;
@@ -35,13 +48,21 @@ typedef struct {
     uint32_t        wins;
     uint32_t        losses;
     uint32_t        room_id;
-    uint8_t         seq_out;
+    uint8_t         seq_out;  /* số thứ tự frame gửi tới client này */
 } client_session_t;
 
+/*
+ * Ring buffer: giữ 30 tin chat sảnh mới nhất, đầy thì ghi đè tin cũ nhất
+ *
+ *           [0]  [1]  [2]  ...  [head] ...  [29]
+ *                                ▲
+ *                                └─ vị trí ghi kế tiếp
+ *           Đọc phát lại: bắt đầu từ (head - count), đi vòng count bước.
+ */
 typedef struct {
     tcp_chat_msg_t msgs[LOBBY_CHAT_HISTORY_MAX];
-    size_t         head;   /* Vi tri ghi ke tiep */
-    size_t         count;  /* So tin hien co (0..LOBBY_CHAT_HISTORY_MAX) */
+    size_t         head;   /* Vị trí ghi kế tiếp */
+    size_t         count;  /* Số tin hiện có (0..LOBBY_CHAT_HISTORY_MAX) */
 } lobby_chat_ring_t;
 
 typedef struct {
@@ -62,7 +83,7 @@ uint8_t auth_handle_login(session_manager_t *sm, sqlite3 *db, client_session_t *
                           const tcp_auth_req_t *req, tcp_login_resp_t *out_net);
 void    auth_handle_logout(client_session_t *s);
 
-/* Ring Buffer 30 tin nhan gan nhat cho Lobby Chat */
+/* Ring Buffer 30 tin nhắn gần nhất của chat sảnh */
 void lobby_chat_push(lobby_chat_ring_t *ring, const tcp_chat_msg_t *msg_net);
 void lobby_chat_replay(const lobby_chat_ring_t *ring, client_session_t *target);
 

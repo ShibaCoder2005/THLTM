@@ -17,9 +17,20 @@ import net.PacketModels.TcpFrame;
 import net.PacketModels.WorldSnapshot;
 
 /**
- * OnlineClientManager - Dieu phoi TCP + UDP va chuyen su kien an toan ve Swing EDT.
+ * OnlineClientManager - cầu nối giữa giao diện và hai kênh mạng.
+ * <pre>
+ *    Main / GamePanel ──gọi──▶ OnlineClientManager ──▶ TcpClient (đăng nhập, phòng, chat)
+ *           ▲                          │          └──▶ UdpClient (chỉ sống trong trận)
+ *           └──── Listener.on...() ────┘
+ *
+ *  Mô hình luồng
+ *    "bkpvp-tcp-reader"  ─▶ handleTcpFrame ─▶ SwingUtilities.invokeLater ─▶ Swing EDT
+ *    "bkpvp-udp-reader"  ─▶ onSnapshot      (KHÔNG qua EDT: chỉ gán một biến volatile)
+ *    game thread         ─▶ sendInputTick 60 lần/giây
+ * </pre>
  */
 public class OnlineClientManager {
+    /* Sự kiện báo ngược lên giao diện */
     public interface Listener {
         void onAuthStatus(boolean ok, String message);
         void onLoginSuccess(LoginResp user);
@@ -76,6 +87,10 @@ public class OnlineClientManager {
         return udp != null ? udp.getPingMs() : 0;
     }
 
+    /* ══════════════════════════════════════════════════════════════════════════
+     *  [1] LỆNH GỬI LÊN SERVER (TCP)
+     * ══════════════════════════════════════════════════════════════════════════ */
+
     public void register(String username, String password) {
         sendSafe(Protocol.OP_TCP_REGISTER_REQ, PacketCodec.encodeAuthReq(username, password));
     }
@@ -129,6 +144,10 @@ public class OnlineClientManager {
         sendSafe(Protocol.OP_TCP_CHAT_MSG, PacketCodec.encodeChatMsg(sender, text));
     }
 
+    /* ══════════════════════════════════════════════════════════════════════════
+     *  [2] TRONG TRẬN (UDP)
+     * ══════════════════════════════════════════════════════════════════════════ */
+
     public void sendInputTick(int heldButtons) {
         if (udp != null) {
             udp.tickSend(heldButtons);
@@ -165,6 +184,10 @@ public class OnlineClientManager {
         currentMatch = null;
     }
 
+    /* ══════════════════════════════════════════════════════════════════════════
+     *  [3] NHẬN TỪ SERVER
+     * ══════════════════════════════════════════════════════════════════════════ */
+
     private void sendSafe(int opcode, byte[] payload) {
         if (tcp == null || !tcp.isConnected()) {
             SwingUtilities.invokeLater(() -> listener.onError("Chua ket noi toi server."));
@@ -177,6 +200,24 @@ public class OnlineClientManager {
         }
     }
 
+    /*
+     * Frame TCP đến ─▶ callback
+     *
+     * ┌────────────────────┬───────────────────────────────────────────┐
+     * │ Opcode nhận        │ Việc làm                                  │
+     * ├────────────────────┼───────────────────────────────────────────┤
+     * │ REGISTER_RESP      │ onAuthStatus                              │
+     * │ LOGIN_RESP         │ onLoginSuccess / onAuthStatus(false)      │
+     * │ ROOM_LIST_RESP     │ onRoomList                                │
+     * │ CREATE / JOIN_RESP │ chỉ báo lỗi; vào phòng đợi ROOM_UPDATE    │
+     * │ ROOM_UPDATE        │ lần đầu: onRoomEntered, sau: onRoomUpdate │
+     * │ GAME_START         │ mở UDP + handshake ─▶ onGameStart         │
+     * │ GAME_OVER          │ đóng UDP ─▶ onGameOver                    │
+     * │ ELO_UPDATE         │ cập nhật user (thắng/thua theo dấu delta) │
+     * │ LEADERBOARD_RESP   │ onLeaderboard                             │
+     * │ CHAT_MSG           │ onChatMessage                             │
+     * └────────────────────┴───────────────────────────────────────────┘
+     */
     private void handleTcpFrame(TcpFrame frame) {
         int op = frame.opcode();
         int st = frame.status();

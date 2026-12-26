@@ -1,15 +1,29 @@
+/*
+ * db.c - Tài khoản trong SQLite3
+ *
+ *    main.c ─▶ db_open          (mở file, tạo bảng)
+ *    auth.c ─▶ db_register_user / db_login_user
+ *              valid_credentials ─▶ câu lệnh có tham số "?" (chống SQL injection)
+ *
+ * Sơ đồ bảng: xem db.h.
+ */
+
 #include "db.h"
 
 #include <string.h>
 
 #include "utils.h"
 
+/* ══════════════════════════════════════════════════════════════════════════
+ *  [1] SCHEMA (chạy mỗi lần khởi động, IF NOT EXISTS nên an toàn)
+ * ══════════════════════════════════════════════════════════════════════════ */
+
 static const char *SCHEMA_SQL =
     "PRAGMA foreign_keys = ON;"
     "CREATE TABLE IF NOT EXISTS users ("
     "  id            INTEGER PRIMARY KEY AUTOINCREMENT,"
     "  username      TEXT    NOT NULL UNIQUE,"
-    "  password_hash TEXT    NOT NULL,"             /* SHA-256 hex lowercase (64 ky tu) */
+    "  password_hash TEXT    NOT NULL,"             /* SHA-256 hex chữ thường (64 ký tự) */
     "  elo_rating    INTEGER NOT NULL DEFAULT 1000,"
     "  wins          INTEGER NOT NULL DEFAULT 0,"
     "  losses        INTEGER NOT NULL DEFAULT 0,"
@@ -18,7 +32,7 @@ static const char *SCHEMA_SQL =
     "  id            INTEGER PRIMARY KEY AUTOINCREMENT,"
     "  p1_id         INTEGER NOT NULL REFERENCES users(id),"
     "  p2_id         INTEGER NOT NULL REFERENCES users(id),"
-    "  winner_id     INTEGER REFERENCES users(id)," /* NULL neu hoa */
+    "  winner_id     INTEGER REFERENCES users(id)," /* NULL nếu hoà */
     "  p1_hp         INTEGER NOT NULL,"
     "  p2_hp         INTEGER NOT NULL,"
     "  map_id        INTEGER NOT NULL,"             /* MAP_* */
@@ -30,6 +44,14 @@ static const char *SCHEMA_SQL =
     "CREATE INDEX IF NOT EXISTS idx_users_elo ON users(elo_rating DESC, wins DESC);"
     "CREATE INDEX IF NOT EXISTS idx_matches_played_at ON matches(played_at DESC);";
 
+/* ══════════════════════════════════════════════════════════════════════════
+ *  [2] ĐĂNG KÝ / ĐĂNG NHẬP
+ * ══════════════════════════════════════════════════════════════════════════ */
+
+/*
+ * username : 3..20 ký tự [A-Za-z0-9_]
+ * password : đúng 64 ký tự hex thường (SHA-256 do client băm)
+ */
 static int valid_credentials(const char *username, const char *password_hash) {
     size_t len = strlen(username);
 
@@ -49,6 +71,7 @@ int db_open(sqlite3 **db, const char *db_path) {
     return 0;
 }
 
+/* Trùng username ─▶ ràng buộc UNIQUE báo lỗi ─▶ STATUS_ERR_EXISTS */
 uint8_t db_register_user(sqlite3 *db, const char *username, const char *password_hash) {
     sqlite3_stmt *stmt = NULL;
     int rc;
@@ -71,6 +94,7 @@ uint8_t db_register_user(sqlite3 *db, const char *username, const char *password
     return (rc == SQLITE_DONE) ? STATUS_OK : STATUS_ERR_INTERNAL;
 }
 
+/* Tìm dòng khớp cả username lẫn hash; không thấy ─▶ STATUS_ERR_AUTH */
 uint8_t db_login_user(sqlite3 *db, const char *username, const char *password_hash,
                       db_user_t *out_user) {
     sqlite3_stmt *stmt = NULL;

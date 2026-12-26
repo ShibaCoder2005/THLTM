@@ -20,6 +20,17 @@ import sys
 import threading
 import time
 
+# Cách đo
+#
+#    probe                          server
+#      │── PING(seq, t_gui) ──────────▶│
+#      │◀───────────── PONG(seq, t_gui)│      (server chỉ trả nguyên)
+#      │  RTT = t_nhan - t_gui
+#
+#    RTT của mọi gói ─▶ sắp xếp ─▶ Min / Avg / P50 / P95 / P99 / Max
+#    jitter: độ dao động giữa các RTT ; loss: số PING không có PONG
+#    P95 = 95% số gói có RTT không lớn hơn giá trị này
+
 UDP_MAGIC = 0x55
 OP_UDP_PING = 0x46
 OP_UDP_PONG = 0x47
@@ -27,7 +38,7 @@ OP_UDP_PONG = 0x47
 HDR_FMT = "!BBHI"
 PING_FMT = "!Q"
 PKT_FMT = "!BBHIQ"
-PKT_SIZE = struct.calcsize(PKT_FMT)  # 16 bytes
+PKT_SIZE = struct.calcsize(PKT_FMT)  # 16 byte
 
 
 def percentile(sorted_vals, pct):

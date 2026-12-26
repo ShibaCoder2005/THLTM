@@ -26,6 +26,23 @@ import object.OBJ_Fireball;
 import object.OBJ_Plasma;
 import tile.TileManager;
 
+/**
+ * Màn đấu: giữ trạng thái trận, chạy vòng lặp 60 FPS và vẽ.
+ * <pre>
+ *  run():  update() ─▶ drawToTempScreen() ─▶ drawToScreen()      (mỗi 1/60 giây)
+ *
+ *  update()  (chỉ khi đang playState)
+ *    ONLINE : gửi phím ─▶ áp snapshot mới nhất ─▶ nội suy vị trí
+ *             (client KHÔNG tự tính va chạm hay máu, server quyết định)
+ *    OFFLINE: player1.update ─▶ player2.update ─▶ cập nhật đạn
+ *
+ *  gameState
+ *    title(0) ──▶ play(1) ◀──P──▶ pause(2)      (pause chỉ có ở offline)
+ *                   │
+ *                   ▼
+ *               gameOver(6) ──▶ đấu lại / về menu / (online) về Lobby
+ * </pre>
+ */
 public class GamePanel extends JPanel implements Runnable {
     public interface OnlineArenaCallbacks {
         void onBackToLobby();
@@ -54,7 +71,7 @@ public class GamePanel extends JPanel implements Runnable {
     public final int gameOverState = 6;
     public String winnerName = "";
 
-    /* Online state */
+    /* Trạng thái chế độ online */
     public boolean onlineMode = false;
     public int onlineButtons = 0;
     public int onlineModeFlags = 0;
@@ -123,6 +140,10 @@ public class GamePanel extends JPanel implements Runnable {
         }
     }
 
+    /* ══════════════════════════════════════════════════════════════════════════
+     *  [1] TRẬN ONLINE: bắt đầu, nhận snapshot, kết thúc
+     * ══════════════════════════════════════════════════════════════════════════ */
+
     public void startOnlineMatch(GameStart start, String p1Name, String p2Name) {
         onlineMode = true;
         onlineButtons = 0;
@@ -142,6 +163,7 @@ public class GamePanel extends JPanel implements Runnable {
         requestFocusInWindow();
     }
 
+    /* Luồng UDP chỉ ghi biến volatile; game thread đọc ở update() */
     public void onNetworkSnapshot(WorldSnapshot snap) {
         latestSnapshot = snap;
     }
@@ -199,6 +221,10 @@ public class GamePanel extends JPanel implements Runnable {
         }
     }
 
+    /* ══════════════════════════════════════════════════════════════════════════
+     *  [2] TRẬN OFFLINE
+     * ══════════════════════════════════════════════════════════════════════════ */
+
     public void retry() {
         clearProjectiles();
         player1.setDefaultValues();
@@ -245,6 +271,10 @@ public class GamePanel extends JPanel implements Runnable {
         screenHeight2 = Main.window.getHeight();
     }
 
+    /* ══════════════════════════════════════════════════════════════════════════
+     *  [3] VÒNG LẶP GAME
+     * ══════════════════════════════════════════════════════════════════════════ */
+
     public void startGameThread() {
         if (gameThread != null) {
             return;
@@ -254,6 +284,8 @@ public class GamePanel extends JPanel implements Runnable {
     }
 
     @Override
+
+    /* delta tích lũy số khung còn "nợ": đủ 1 thì update và vẽ một lần */
     public void run() {
         double drawInterval = 1_000_000_000 / FPS;
         double delta = 0;
@@ -298,6 +330,7 @@ public class GamePanel extends JPanel implements Runnable {
         entitySlotUpdater.updateSlots(projectile, currentMap);
     }
 
+    /* Dựng 4 đối tượng đạn để vẽ theo 4 slot trong snapshot */
     private void syncNetProjectiles(ProjectileState[] states) {
         for (int i = 0; i < Protocol.MAX_PROJECTILES; i++) {
             ProjectileState ps = states[i];

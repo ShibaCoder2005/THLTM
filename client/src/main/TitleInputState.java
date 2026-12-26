@@ -4,6 +4,9 @@ import java.awt.event.KeyEvent;
 
 import main.input.InputState;
 
+/**
+ * Menu chính: W/S chọn BẮT ĐẦU / THOÁT, J hoặc Enter xác nhận.
+ */
 public class TitleInputState implements InputState {
 
     @Override
