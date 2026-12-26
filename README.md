@@ -70,6 +70,7 @@ Script in ra dòng `Trong client, nhập Server IP: ...`.
 | Chơi giữa 2 máy qua mạng LAN | Bật [mirrored networking](https://learn.microsoft.com/windows/wsl/networking) và mở cổng 5500/TCP, 5501/UDP trong tường lửa |
 
 ## Tài liệu chính
+- [Kịch bản demo theo 16 tính năng](docs/demo/README.md)
 - [Đặc tả giao thức byte-level](protocol/protocol_spec.md) · [protocol/protocol.h](protocol/protocol.h)
 - [Đặc tả hệ thống](docs/system_spec.md)
 - [Đặc tả thiết kế mạng](docs/network_design_spec.md)

@@ -1,4 +1,5 @@
 # Bytecode & build outputs
+__pycache__/
 client/bin/
 *.class
 server/*.o
