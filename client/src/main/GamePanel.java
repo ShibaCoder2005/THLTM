@@ -29,7 +29,7 @@ import tile.TileManager;
 /**
  * Màn đấu: giữ trạng thái trận, chạy vòng lặp 60 FPS và vẽ.
  * <pre>
- *  run():  update() ─▶ drawToTempScreen() ─▶ drawToScreen()      (mỗi 1/60 giây)
+ *  run():  update() ─▶ drawToTempScreen() ─▶ repaint()      (mỗi 1/60 giây)
  *
  *  update()  (chỉ khi đang playState)
  *    ONLINE : gửi phím ─▶ áp snapshot mới nhất ─▶ nội suy vị trí
@@ -283,9 +283,8 @@ public class GamePanel extends JPanel implements Runnable {
         gameThread.start();
     }
 
-    @Override
-
     /* delta tích lũy số khung còn "nợ": đủ 1 thì update và vẽ một lần */
+    @Override
     public void run() {
         double drawInterval = 1_000_000_000 / FPS;
         double delta = 0;
@@ -298,9 +297,17 @@ public class GamePanel extends JPanel implements Runnable {
 
             if (delta >= 1) {
                 update();
-                drawToTempScreen();
-                drawToScreen();
+                if (isShowing()) {
+                    drawToTempScreen();
+                    repaint();
+                }
                 delta--;
+            } else {
+                try {
+                    Thread.sleep(1);
+                } catch (InterruptedException e) {
+                    return;
+                }
             }
         }
     }
@@ -356,26 +363,37 @@ public class GamePanel extends JPanel implements Runnable {
         if (g2 == null) {
             return;
         }
-        if (gameState == titleState) {
-            ui.draw(g2);
-        } else {
-            tileM.draw(g2);
-            List<RenderableEntity> entityList = entityRenderCollector.collect(
-                    player1, player2, projectile, currentMap);
-            for (RenderableEntity entity : entityList) {
-                entity.draw(g2);
+        synchronized (tempScreen) {
+            if (gameState == titleState) {
+                ui.draw(g2);
+            } else {
+                tileM.draw(g2);
+                List<RenderableEntity> entityList = entityRenderCollector.collect(
+                        player1, player2, projectile, currentMap);
+                for (RenderableEntity entity : entityList) {
+                    entity.draw(g2);
+                }
+                ui.draw(g2);
             }
-            ui.draw(g2);
         }
     }
 
-    public void drawToScreen() {
-        Graphics g = getGraphics();
-        if (g == null || tempScreen == null) {
+    /*
+     * Swing gọi hàm này (sau repaint) chỉ khi màn đấu đang hiện. Không vẽ bằng
+     * getGraphics(): cách đó bỏ qua CardLayout và đè lên màn đăng nhập.
+     *
+     *   game thread ─▶ tempScreen ─▶ repaint() ─▶ EDT: paintComponent ─▶ màn hình
+     *                  └── synchronized: không hiện khung đang vẽ dở ──┘
+     */
+    @Override
+    protected void paintComponent(Graphics g) {
+        super.paintComponent(g);
+        if (tempScreen == null) {
             return;
         }
-        g.drawImage(tempScreen, 0, 0, screenWidth2, screenHeight2, null);
-        g.dispose();
+        synchronized (tempScreen) {
+            g.drawImage(tempScreen, 0, 0, screenWidth2, screenHeight2, null);
+        }
     }
 
     public void playMusic(int i) {

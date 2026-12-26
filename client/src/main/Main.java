@@ -7,6 +7,7 @@ import java.util.List;
 import javax.swing.JFrame;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
+import javax.swing.SwingUtilities;
 import javax.swing.WindowConstants;
 
 import net.OnlineClientManager;
@@ -47,6 +48,11 @@ public class Main {
     public static JFrame window;
 
     public static void main(String[] args) {
+        SwingUtilities.invokeLater(Main::createAndShow);
+    }
+
+    /* Mọi thao tác với Swing phải chạy trên luồng EDT */
+    private static void createAndShow() {
         window = new JFrame();
         window.setDefaultCloseOperation(WindowConstants.EXIT_ON_CLOSE);
         window.setResizable(false);
