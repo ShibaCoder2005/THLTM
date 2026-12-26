@@ -1,11 +1,30 @@
 /*
- * main.c - Authoritative Server BKPvP Arena Online (THLTM - Nhom 2)
+ * main.c - Authoritative Server BKPvP Arena Online (THLTM - Nhóm 2)
  *
- * Kien truc:
- *   - epoll() + non-blocking cho TCP (mac dinh 5500) va UDP (mac dinh 5501)
- *   - Vong lap mo phong 60Hz (CLOCK_MONOTONIC) cho toi da 20 phong dong thoi
- *   - Dung toan bo module: net_tcp, net_udp, utils, db, auth (+ Ring Buffer 30),
- *     room, map_mode, elo, game_session.
+ * Một tiến trình, một luồng. main.c là "tổng đài": nhận sự kiện mạng và đồng hồ,
+ * rồi gọi đúng module xử lý.
+ *
+ *    TCP 5500 ────▶ ┌─────────────────────────────┐ ───▶ auth.c ─▶ db.c ─▶ SQLite
+ *                   │                             │ ───▶ room.c
+ *    UDP 5501 ────▶ │           main.c            │ ───▶ elo.c  ─▶ SQLite
+ *                   │                             │ ───▶ game_session.c ─▶ map_mode.c
+ *    đồng hồ 60Hz ─▶│                             │ ───▶ net_tcp.c / net_udp.c
+ *                   └─────────────────────────────┘
+ *
+ * Vòng lặp chính
+ *
+ *    ┌─▶ [A] epoll_wait, ngủ tối đa tới hạn tick kế tiếp
+ *    │          │
+ *    │   [B] xử lý từng socket có sự kiện
+ *    │          ├─ listen_fd : accept_clients
+ *    │          ├─ udp_fd    : drain_udp ─▶ game_session
+ *    │          └─ client fd : đọc ─▶ tách frame ─▶ dispatch_tcp_frame ; ghi tiếp wbuf
+ *    │          │
+ *    │   [C] đến hạn tick? ─▶ tick_all_battles (mô phỏng + gửi snapshot)
+ *    └──────────┘
+ *
+ * Mục lục: [1] Trạng thái chung  [2] Gửi TCP  [3] Kết thúc trận  [4] Rời phòng
+ *          [5] Chat  [6] Lệnh TCP  [7] Nhận mạng  [8] Nhịp 60Hz  [9] main
  */
 
 #include <arpa/inet.h>
@@ -35,11 +54,21 @@
 #define MAX_EPOLL_EVENTS 64
 #define MAX_TICK_LAG_US  200000u
 
-/* Moc tick thu n tinh tu epoch: khong cong don sai so lam tron 16.67ms */
+/* ══════════════════════════════════════════════════════════════════════════
+ *  [1] TRẠNG THÁI CHUNG
+ * ══════════════════════════════════════════════════════════════════════════ */
+
+/*
+ * Mốc của tick thứ n, luôn tính từ epoch nên sai số làm tròn không cộng dồn:
+ *
+ *    epoch      +16666 us     +33333 us     +50000 us
+ *      ├─────────────┼─────────────┼─────────────┼──▶
+ */
 static uint64_t tick_deadline_us(uint64_t epoch_us, uint64_t n) {
     return epoch_us + n * 1000000u / TICK_RATE_HZ;
 }
 
+/* Toàn bộ trạng thái server nằm trong một struct này */
 typedef struct {
     int               epoll_fd;
     int               listen_fd;
@@ -52,6 +81,7 @@ typedef struct {
     battle_manager_t  bm;
 } server_ctx_t;
 
+/* Ctrl+C / SIGTERM đặt cờ = 0 để vòng lặp thoát và dọn dẹp tử tế */
 static volatile sig_atomic_t g_running = 1;
 
 static void on_signal(int sig) {
@@ -59,6 +89,11 @@ static void on_signal(int sig) {
     g_running = 0;
 }
 
+/* ══════════════════════════════════════════════════════════════════════════
+ *  [2] GỬI TCP (chỉ xếp vào wbuf, epoll gửi thật khi socket sẵn sàng)
+ * ══════════════════════════════════════════════════════════════════════════ */
+
+/* Chỉ xin EPOLLOUT khi còn dữ liệu chờ gửi, nếu không epoll sẽ đánh thức liên tục */
 static void sync_epoll_events(server_ctx_t *ctx, client_session_t *s) {
     struct epoll_event ev;
 
@@ -68,7 +103,7 @@ static void sync_epoll_events(server_ctx_t *ctx, client_session_t *s) {
     epoll_ctl(ctx->epoll_fd, EPOLL_CTL_MOD, s->fd, &ev);
 }
 
-/* s == NULL (nguoi choi da offline): bo qua */
+/* s == NULL (người chơi đã offline): bỏ qua */
 static void queue_to_session(server_ctx_t *ctx, client_session_t *s,
                              uint8_t opcode, uint8_t status,
                              const void *payload, uint32_t payload_len) {
@@ -79,7 +114,7 @@ static void queue_to_session(server_ctx_t *ctx, client_session_t *s,
     sync_epoll_events(ctx, s);
 }
 
-/* Gui cung 1 frame cho moi thanh vien trong phong */
+/* Gửi cùng 1 frame cho mọi thành viên trong phòng */
 static void send_to_room(server_ctx_t *ctx, const room_t *r, uint8_t opcode,
                          const void *payload, uint32_t len) {
     queue_to_session(ctx, sess_find_by_user(&ctx->sm, r->p1.user_id), opcode, STATUS_OK, payload, len);
@@ -96,6 +131,19 @@ static void send_room_update(server_ctx_t *ctx, uint32_t room_id) {
     }
 }
 
+/* ══════════════════════════════════════════════════════════════════════════
+ *  [3] KẾT THÚC TRẬN
+ * ══════════════════════════════════════════════════════════════════════════ */
+
+/*
+ * Mọi trận đều kết thúc qua đây (KO, hết giờ, đầu hàng, mất mạng)
+ *
+ *   [1] ghi SQLite + tính Elo ─▶ [2] gửi GAME_OVER, ELO_UPDATE
+ *   ─▶ [3] phòng về FULL, bỏ Ready (để rematch) ─▶ [4] xoá trận, gửi ROOM_UPDATE
+ *
+ * skip_user_id : người vừa đứt kết nối, không gửi gì cho họ (0 = không bỏ ai).
+ * LƯU Ý: nếu ghi DB lỗi, u1_host/u2_host toàn 0 nên Elo lưu trong phiên thành 0.
+ */
 static void finish_battle(server_ctx_t *ctx, battle_session_t *b, uint32_t skip_user_id) {
     elo_match_record_t rec;
     tcp_elo_update_t u1_host, u2_host;
@@ -116,10 +164,11 @@ static void finish_battle(server_ctx_t *ctx, battle_session_t *b, uint32_t skip_
     rec.mode_flags = b->mode_flags;
     rec.end_reason = b->end_reason;
 
+    /* [1] ghi kết quả và Elo trong một transaction */
     if (elo_db_record_match(ctx->db, &rec, &u1_host, &u2_host) == 0) {
         elo_pack_update(u1_host.old_elo, u1_host.new_elo, u1_host.delta, &u1_net);
         elo_pack_update(u2_host.old_elo, u2_host.new_elo, u2_host.delta, &u2_net);
-        /* De ROOM_UPDATE sau tran hien dung Elo moi khi rematch */
+        /* Để ROOM_UPDATE sau trận hiện đúng Elo mới khi rematch */
         room_set_player_elo(&ctx->rm, rec.p1_id, u1_host.new_elo);
         room_set_player_elo(&ctx->rm, rec.p2_id, u2_host.new_elo);
     } else {
@@ -127,6 +176,7 @@ static void finish_battle(server_ctx_t *ctx, battle_session_t *b, uint32_t skip_
         memset(&u2_net, 0, sizeof(u2_net));
     }
 
+    /* [2] gói GAME_OVER dùng chung cho cả hai người */
     memset(&over, 0, sizeof(over));
     over.winner_user_id = htonl(b->winner_user_id);
     over.reason = b->end_reason;
@@ -159,12 +209,17 @@ static void finish_battle(server_ctx_t *ctx, battle_session_t *b, uint32_t skip_
         s2->state = SESS_IN_ROOM;
     }
 
-    /* Giu phong o ROOM_FULL (reset ready=0) de ho tro rematch */
+    /* Giữ phòng ở ROOM_FULL (reset ready=0) để hỗ trợ rematch */
     room_end_battle(&ctx->rm, room_id);
     battle_remove(b);
     send_room_update(ctx, room_id);
 }
 
+/* ══════════════════════════════════════════════════════════════════════════
+ *  [4] RỜI PHÒNG / NGẮT KẾT NỐI
+ * ══════════════════════════════════════════════════════════════════════════ */
+
+/* Tự rời phòng (ROOM_LEAVE, LOGOUT). Đang đấu mà rời thì tính là đầu hàng. */
 static void handle_user_leave_room(server_ctx_t *ctx, client_session_t *s, int send_lobby_replay) {
     uint32_t left_room_id = 0;
     uint32_t rem_uid = 0;
@@ -190,6 +245,7 @@ static void handle_user_leave_room(server_ctx_t *ctx, client_session_t *s, int s
     }
 }
 
+/* Đứt TCP:  đang đấu? xử thua ─▶ đang ở phòng? rời phòng ─▶ gỡ khỏi epoll ─▶ xoá phiên */
 static void disconnect_client(server_ctx_t *ctx, client_session_t *s) {
     if (s->user_id != 0) {
         battle_session_t *b = battle_find_by_user(&ctx->bm, s->user_id);
@@ -209,6 +265,16 @@ static void disconnect_client(server_ctx_t *ctx, client_session_t *s) {
     sess_remove(s);
 }
 
+/* ══════════════════════════════════════════════════════════════════════════
+ *  [5] CHAT
+ * ══════════════════════════════════════════════════════════════════════════ */
+
+/*
+ * CHAT_MSG (290 byte)
+ *    ─▶ ghi đè sender bằng tên của phiên (chống giả mạo) ─▶ cắt msg_len <= 256
+ *         ├─ đang ở phòng : chỉ 2 người trong phòng nhận
+ *         └─ đang ở sảnh  : lưu ring buffer, phát cho mọi người ở sảnh
+ */
 static void handle_chat_msg(server_ctx_t *ctx, client_session_t *s,
                             const uint8_t *payload, uint32_t len) {
     tcp_chat_msg_t msg;
@@ -220,7 +286,7 @@ static void handle_chat_msg(server_ctx_t *ctx, client_session_t *s,
         return;
     }
     memcpy(&msg, payload, sizeof(msg));
-    /* Chong gia mao ten nguoi gui */
+    /* Chống giả mạo tên người gửi */
     util_copy_str(msg.sender, sizeof(msg.sender), s->username);
     mlen = ntohs(msg.msg_len);
     if (mlen > MAX_CHAT_MSG_LEN) {
@@ -233,7 +299,7 @@ static void handle_chat_msg(server_ctx_t *ctx, client_session_t *s,
 
     r = room_find_by_user(&ctx->rm, s->user_id);
     if (r != NULL) {
-        /* Chat trong phong: chi gui cho 2 thanh vien phong */
+        /* Chat trong phòng: chỉ gửi cho 2 thành viên phòng */
         send_to_room(ctx, r, OP_TCP_CHAT_MSG, &msg, sizeof(msg));
         return;
     }
@@ -250,6 +316,28 @@ static void handle_chat_msg(server_ctx_t *ctx, client_session_t *s,
     }
 }
 
+/* ══════════════════════════════════════════════════════════════════════════
+ *  [6] LỆNH TCP
+ * ══════════════════════════════════════════════════════════════════════════ */
+
+/*
+ * Phân loại 1 frame TCP theo opcode
+ *
+ * ┌───────────────────────────┬────────────┬─────────────────────────────────────┐
+ * │ Opcode (OP_TCP_...)       │ Đăng nhập? │ Xử lý                               │
+ * ├───────────────────────────┼────────────┼─────────────────────────────────────┤
+ * │ PING                      │ không      │ trả PONG                            │
+ * │ REGISTER, LOGIN           │ không      │ auth.c                              │
+ * │ LOGOUT                    │ có         │ rời phòng + auth_handle_logout      │
+ * │ ROOM_LIST / CREATE / JOIN │ có         │ room.c                              │
+ * │ ROOM_LEAVE                │ có         │ handle_user_leave_room              │
+ * │ ROOM_READY                │ có         │ room.c, đủ 2 Ready thì battle_start │
+ * │ SURRENDER                 │ có         │ battle_forfeit_user + finish_battle │
+ * │ LEADERBOARD               │ có         │ elo.c                               │
+ * │ CHAT_MSG                  │ có         │ handle_chat_msg                     │
+ * │ khác                      │            │ trả STATUS_ERR_INVALID              │
+ * └───────────────────────────┴────────────┴─────────────────────────────────────┘
+ */
 static void dispatch_tcp_frame(server_ctx_t *ctx, client_session_t *s,
                                const tcp_header_t *hdr,
                                const uint8_t *payload,
@@ -290,19 +378,20 @@ static void dispatch_tcp_frame(server_ctx_t *ctx, client_session_t *s,
         return;
     }
 
-    /* Cac lenh ben duoi yeu cau da dang nhap */
+    /* Các lệnh bên dưới yêu cầu đã đăng nhập */
     if (s->state == SESS_UNAUTH) {
         queue_to_session(ctx, s, hdr->opcode, STATUS_ERR_UNAUTHORIZED, NULL, 0);
         return;
     }
 
     switch (hdr->opcode) {
-        case OP_TCP_LOGOUT_REQ:
+        case OP_TCP_LOGOUT_REQ:  /* --- tài khoản --- */
             handle_user_leave_room(ctx, s, 0);
             auth_handle_logout(s);
             queue_to_session(ctx, s, OP_TCP_LOGOUT_RESP, STATUS_OK, NULL, 0);
             break;
 
+        /* --- phòng --- */
         case OP_TCP_ROOM_LIST_REQ: {
             uint8_t buf[2u + MAX_ROOMS * sizeof(tcp_room_info_t)];
             size_t len = room_serialize_list(&ctx->rm, buf, sizeof(buf));
@@ -360,7 +449,7 @@ static void dispatch_tcp_frame(server_ctx_t *ctx, client_session_t *s,
             if (status == STATUS_OK) {
                 s->room_id = room_id;
                 s->state = SESS_IN_ROOM;
-                /* 0x15 tra 0B, sau do server gui ROOM_UPDATE cho ca 2 nguoi */
+                /* 0x15 trả 0B, sau đó server gửi ROOM_UPDATE cho cả 2 người */
                 queue_to_session(ctx, s, OP_TCP_ROOM_JOIN_RESP, STATUS_OK, NULL, 0);
                 send_room_update(ctx, room_id);
             } else {
@@ -373,6 +462,10 @@ static void dispatch_tcp_frame(server_ctx_t *ctx, client_session_t *s,
             handle_user_leave_room(ctx, s, 1);
             break;
 
+        /*
+         * Ready ─▶ cập nhật cờ ─▶ gửi ROOM_UPDATE
+         *       └─ cả 2 Ready: tạo trận, gửi GAME_START (mỗi người một token riêng)
+         */
         case OP_TCP_ROOM_READY_REQ: {
             uint8_t ready;
             int started = 0;
@@ -414,6 +507,7 @@ static void dispatch_tcp_frame(server_ctx_t *ctx, client_session_t *s,
             break;
         }
 
+        /* --- trong trận / thông tin --- */
         case OP_TCP_SURRENDER_REQ: {
             battle_session_t *b = battle_find_by_user(&ctx->bm, s->user_id);
             if (b != NULL) {
@@ -453,6 +547,11 @@ static void dispatch_tcp_frame(server_ctx_t *ctx, client_session_t *s,
     }
 }
 
+/* ══════════════════════════════════════════════════════════════════════════
+ *  [7] NHẬN MẠNG
+ * ══════════════════════════════════════════════════════════════════════════ */
+
+/* Nhận hết kết nối đang chờ (accept tới khi EAGAIN). Quá 64 phiên thì đóng ngay. */
 static void accept_clients(server_ctx_t *ctx) {
     int cfd;
 
@@ -475,6 +574,12 @@ static void accept_clients(server_ctx_t *ctx) {
     }
 }
 
+/*
+ * Đọc hết gói UDP đang chờ, lọc dần:
+ *
+ *   recvfrom ─▶ đủ 8 byte? ─▶ magic 0x55? ─▶ PING? ── có ──▶ trả PONG ngay (không cần trận)
+ *                                              └─── không ─▶ battle_handle_udp
+ */
 static void drain_udp(server_ctx_t *ctx, uint64_t now_ms) {
     uint8_t buf[MAX_UDP_PACKET];
     struct sockaddr_in src;
@@ -500,7 +605,7 @@ static void drain_udp(server_ctx_t *ctx, uint64_t now_ms) {
         hdr.session_token = ntohl(hdr.session_token);
 
         if (hdr.opcode == OP_UDP_PING && (size_t)n == UDP_HEADER_LEN + sizeof(udp_ping_pkt_t)) {
-            /* Giu nguyen seq, token va client_send_ms de client do RTT */
+            /* Giữ nguyên seq, token và client_send_ms để client đo RTT */
             net_udp_send_packet(ctx->udp_fd, &src, OP_UDP_PONG, hdr.seq, hdr.session_token,
                                 buf + UDP_HEADER_LEN, sizeof(udp_ping_pkt_t));
             continue;
@@ -511,6 +616,14 @@ static void drain_udp(server_ctx_t *ctx, uint64_t now_ms) {
     }
 }
 
+/* ══════════════════════════════════════════════════════════════════════════
+ *  [8] NHỊP 60HZ
+ * ══════════════════════════════════════════════════════════════════════════ */
+
+/*
+ * Với mỗi trận đang chạy:
+ *   battle_tick ─▶ đóng gói snapshot ─▶ gửi cho ai đã handshake ─▶ xong trận thì finish_battle
+ */
 static void tick_all_battles(server_ctx_t *ctx, uint64_t now_ms) {
     size_t i;
 
@@ -541,13 +654,23 @@ static void tick_all_battles(server_ctx_t *ctx, uint64_t now_ms) {
     }
 }
 
+/* ══════════════════════════════════════════════════════════════════════════
+ *  [9] MAIN: đọc tham số ─▶ khởi tạo ─▶ mở cổng ─▶ vòng lặp ─▶ dọn dẹp
+ * ══════════════════════════════════════════════════════════════════════════ */
+
+/*
+ * Tham số dòng lệnh
+ *
+ *    --tcp-port N    (5500)          --db PATH     (data/bkpvp.db)
+ *    --udp-port N    (5501)          --countdown S (3, nhận 0..10)
+ */
 int main(int argc, char **argv) {
     uint16_t tcp_port = TCP_PORT_DEFAULT;
     uint16_t udp_port = UDP_PORT_DEFAULT;
     const char *db_path = "data/bkpvp.db";
     uint8_t countdown_sec = ROOM_DEFAULT_COUNTDOWN;
     int i;
-    static server_ctx_t ctx;   /* static: bo dem TCP cua 64 phien qua lon cho stack */
+    static server_ctx_t ctx;   /* static: bộ đệm TCP của 64 phiên quá lớn cho stack */
     struct epoll_event ev;
     struct epoll_event events[MAX_EPOLL_EVENTS];
     uint8_t payload_buf[MAX_TCP_PAYLOAD];
@@ -555,6 +678,7 @@ int main(int argc, char **argv) {
     uint64_t tick_no = 1;
     uint64_t next_tick_us;
 
+    /* ---- [9.1] tham số ---- */
     for (i = 1; i < argc; i++) {
         if (strcmp(argv[i], "--tcp-port") == 0 && i + 1 < argc) {
             tcp_port = (uint16_t)atoi(argv[++i]);
@@ -568,6 +692,7 @@ int main(int argc, char **argv) {
         }
     }
 
+    /* ---- [9.2] khởi tạo module và CSDL ---- */
     srand((unsigned)time(NULL));
     signal(SIGINT, on_signal);
     signal(SIGTERM, on_signal);
@@ -584,6 +709,7 @@ int main(int argc, char **argv) {
         return 1;
     }
 
+    /* ---- [9.3] mở socket và đăng ký vào epoll ---- */
     ctx.listen_fd = net_bind(SOCK_STREAM, tcp_port);
     ctx.udp_fd = net_bind(SOCK_DGRAM, udp_port);
     ctx.epoll_fd = epoll_create1(0);
@@ -608,13 +734,15 @@ int main(int argc, char **argv) {
     tick_epoch_us = util_now_us();
     next_tick_us = tick_deadline_us(tick_epoch_us, tick_no);
 
+    /* ---- [9.4] vòng lặp chính ---- */
     while (g_running) {
         uint64_t now_us = util_now_us();
         uint64_t now_ms;
-        /* Lam tron len de khong quay vong ban trong < 1ms cuoi */
+        /* Làm tròn lên để không quay vòng bận trong < 1ms cuối */
         int timeout_ms = (next_tick_us > now_us) ? (int)((next_tick_us - now_us + 999u) / 1000u) : 0;
         int nready;
 
+        /* [A] chờ sự kiện */
         nready = epoll_wait(ctx.epoll_fd, events, MAX_EPOLL_EVENTS, timeout_ms);
         if (nready < 0) {
             if (errno == EINTR) {
@@ -624,6 +752,8 @@ int main(int argc, char **argv) {
         }
 
         now_ms = util_now_ms();
+
+        /* [B] xử lý sự kiện */
         for (i = 0; i < nready; i++) {
             int fd = events[i].data.fd;
             uint32_t evf = events[i].events;
@@ -681,10 +811,12 @@ int main(int argc, char **argv) {
 
         now_ms = util_now_ms();
         now_us = util_now_us();
+
+        /* [C] chạy các tick đã đến hạn */
         while (now_us >= next_tick_us) {
             tick_all_battles(&ctx, now_ms);
             next_tick_us = tick_deadline_us(tick_epoch_us, ++tick_no);
-            /* Tranh chay bu qua nhieu tick neu server bi tre lau */
+            /* Tránh chạy bù quá nhiều tick nếu server bị trễ lâu */
             if (now_us > next_tick_us + MAX_TICK_LAG_US) {
                 tick_epoch_us = now_us;
                 tick_no = 1;
@@ -693,6 +825,7 @@ int main(int argc, char **argv) {
         }
     }
 
+    /* ---- [9.5] dọn dẹp khi nhận tín hiệu dừng ---- */
     sess_mgr_free_all(&ctx.sm);
     close(ctx.listen_fd);
     close(ctx.udp_fd);

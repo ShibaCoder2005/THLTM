@@ -5,6 +5,24 @@ import java.awt.event.KeyEvent;
 import main.input.InputState;
 import net.Protocol;
 
+/**
+ * Phím khi đang đấu.
+ * <pre>
+ * ┌───────────┬────────────────────────┬────────────┬────────────┐
+ * │ Hành động │ Online (1 người 1 máy) │ Offline P1 │ Offline P2 │
+ * ├───────────┼────────────────────────┼────────────┼────────────┤
+ * │ Di chuyển │ WASD hoặc mũi tên      │ WASD       │ mũi tên    │
+ * │ Chém      │ J, L                   │ J          │ L, Num1    │
+ * │ Đỡ (giữ)  │ K, /                   │ K          │ /, Num0    │
+ * │ Fireball  │ F, .                   │ F          │ ., Num2    │
+ * │ Plasma    │ I, ,                   │ I          │ ,, Num3    │
+ * │ Emote     │ 1 2 3 4                │ -          │ -          │
+ * │ Khác      │ ESC đầu hàng           │ P tạm dừng │            │
+ * └───────────┴────────────────────────┴────────────┴────────────┘
+ *
+ *  Online: phím giữ ─▶ bit trong onlineButtons; chém/skill ─▶ latch 3 tick.
+ * </pre>
+ */
 public class PlayInputState implements InputState {
 
     @Override

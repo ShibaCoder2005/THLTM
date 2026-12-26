@@ -1,3 +1,11 @@
+/*
+ * net_udp.c - Gửi một gói UDP
+ *
+ *    buf: [0x55][opcode][seq BE16][token BE32][ payload ... ]
+ *          └──────────── header 8 byte ─────┘
+ *    Dùng cho HANDSHAKE_ACK, PONG, SNAPSHOT.
+ */
+
 #include "net_udp.h"
 
 #include <arpa/inet.h>
@@ -19,7 +27,7 @@ void net_udp_send_packet(int udp_fd, const struct sockaddr_in *dst, uint8_t opco
     if (payload_len > 0) {
         memcpy(buf + UDP_HEADER_LEN, payload, payload_len);
     }
-    /* UDP: goi mat hoac bo dem day thi bo qua, tick sau gui snapshot moi */
+    /* UDP: gói mất hoặc bộ đệm đầy thì bỏ qua, tick sau gửi snapshot mới */
     sendto(udp_fd, buf, UDP_HEADER_LEN + payload_len, 0,
            (const struct sockaddr *)dst, sizeof(*dst));
 }

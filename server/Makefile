@@ -1,3 +1,16 @@
+# Lệnh build (chạy trong thư mục server/)
+#
+# ┌─────────────────┬─────────────────────────────────────────────────────┐
+# │ make ...        │ Kết quả                                             │
+# ├─────────────────┼─────────────────────────────────────────────────────┤
+# │ (không tham số) │ build ./server                                      │
+# │ asan            │ build server có AddressSanitizer + UBSan            │
+# │ test            │ build và chạy unit test                             │
+# │ test-asan       │ unit test dưới sanitizer                            │
+# │ check-proto     │ kiểm tra protocol.h biên dịch được theo C99         │
+# │ clean           │ xoá file build và data/*.db (MẤT dữ liệu tài khoản) │
+# └─────────────────┴─────────────────────────────────────────────────────┘
+
 CC          = gcc
 INCLUDES    = -I../protocol -Iinclude
 CFLAGS      = -Wall -Wextra -Werror -std=c99 -D_DEFAULT_SOURCE -D_GNU_SOURCE -O2 $(INCLUDES)

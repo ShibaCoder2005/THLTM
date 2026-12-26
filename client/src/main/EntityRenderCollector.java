@@ -8,6 +8,10 @@ import java.util.List;
 import entity.Entity;
 import entity.role.RenderableEntity;
 
+/**
+ * Gom đấu sĩ và đạn rồi xếp theo toạ độ y: vật đứng thấp hơn vẽ sau,
+ * nên che vật đứng phía trên (tạo cảm giác chiều sâu).
+ */
 public class EntityRenderCollector {
 
     public List<RenderableEntity> collect(

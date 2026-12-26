@@ -6,6 +6,14 @@ import java.io.FileReader;
 import java.io.FileWriter;
 import java.io.IOException;
 
+/**
+ * Đọc / ghi config.txt.
+ * <pre>
+ *    dòng 1:  On | Off     toàn màn hình
+ *    dòng 2:  0..5         âm lượng nhạc
+ *    dòng 3:  0..5         âm lượng hiệu ứng
+ * </pre>
+ */
 public class Config {
     GamePanel gp;
 

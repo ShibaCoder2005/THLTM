@@ -2,16 +2,27 @@
 #define THLTM_GAME_SESSION_H
 
 /*
- * game_session.h - Mo phong tran dau 60Hz Authoritative Server (STT 7, 8, 9, 10)
+ * game_session.h - Mô phỏng trận đấu 60Hz, server là trọng tài (STT 7, 8, 9, 10)
  *
- * Dong bo 100% voi BKPvP Arena:
- *   - 2 dau si (HP=80, speed=5 px/tick, solidArea 16x16 tai offset 24,24)
- *   - Chem kiem: dmg=4 (x2=8), area 30x30, windup=5, hit_end=25, pha duoc dan doi thu
- *   - 4 slot dan: 2 cho P1 + 2 cho P2 (Fireball dmg=6 spd=5 life=50; Plasma dmg=12 spd=7 life=75)
- *   - Dung chung SKILL_COOLDOWN=40 tick, block chan sat thuong/di chuyen/chem
- *   - Khoa di chuyen/tan cong trong countdown_sec giay dau, sau do moi dem 99s Sudden Death
- *   - Map 2 (volcano.txt): dung nham -2 HP moi 30 tick + co FSTATE_BURNING
- *   - Emote nhanh (1..4) hien thi 2 giay (120 tick)
+ *   Vòng đời một trận
+ *
+ *      room_set_ready() báo "started"
+ *               │
+ *               ▼
+ *      ┌─────────────────┐   hết countdown   ┌──────────────┐
+ *      │ battle_start    │──────────────────▶│ đang đánh    │
+ *      │ (khoá di chuyển │                   │ mỗi tick:    │
+ *      │  và tấn công)   │                   │ battle_tick  │
+ *      └─────────────────┘                   └──────┬───────┘
+ *                                                   │ KO / hết giờ / đầu hàng / mất mạng
+ *                                                   ▼
+ *                                       finished = 1  ──▶ main.c: finish_battle
+ *                                                         (Elo, GAME_OVER) ──▶ battle_remove
+ *
+ *   Server chỉ nhận PHÍM BẤM từ client; vị trí, máu, đạn đều do server tính.
+ *   Gameplay: HP 80, tốc độ 5 px/tick, kiếm 4, Fireball 6, Plasma 12, hồi chiêu 40 tick,
+ *   đỡ đòn chặn sát thương, emote hiện 120 tick (2 giây).
+ *   Vùng chém thực tế trên server là 16x30 (lên/xuống) hoặc 30x16 (trái/phải).
  */
 
 #include <netinet/in.h>
@@ -24,9 +35,10 @@
 
 #define EMOTE_DISPLAY_TICKS  120u
 
+/* Một đấu sĩ trong trận: trạng thái gameplay + trạng thái mạng UDP của người đó */
 typedef struct {
     uint32_t           user_id;
-    uint32_t           session_token;   /* Token UDP rieng cua nguoi choi nay */
+    uint32_t           session_token;   /* Token UDP riêng của người chơi này */
     int16_t            pos_x;
     int16_t            pos_y;
     uint8_t            hp;
@@ -35,21 +47,25 @@ typedef struct {
     uint8_t            sprite_num;
     uint8_t            sprite_counter;
     uint8_t            attack_counter;
-    uint8_t            attack_hit;
+    uint8_t            attack_hit;  /* 1 = nhát chém này đã trúng, không trừ máu lần 2 */
     uint8_t            skill_cooldown;
     uint8_t            emote_id;
     uint16_t           emote_ttl;
+
+    /* bộ đếm tick đang đứng trên dung nham */
     lava_burn_state_t  burn;
 
-    uint8_t            udp_bound;
+    /* ---- phần mạng ---- */
+    uint8_t            udp_bound;  /* 1 = đã handshake, biết địa chỉ */
     struct sockaddr_in udp_addr;
-    uint64_t           last_udp_seen_ms;
+    uint64_t           last_udp_seen_ms;  /* quá 3000 ms = mất kết nối */
     uint8_t            has_udp_seq;
-    uint16_t           last_udp_seq;
+    uint16_t           last_udp_seq;  /* bỏ INPUT đến muộn */
     uint8_t            buttons_held;
-    sticky_input_t     sticky;
+    sticky_input_t     sticky;  /* giữ phím chém/skill bấm nhanh */
 } battle_slot_t;
 
+/* Một viên đạn đang bay */
 typedef struct {
     uint8_t active;
     uint8_t owner;       /* 0 = P1, 1 = P2 */
@@ -62,6 +78,7 @@ typedef struct {
     int16_t life_ticks;
 } battle_proj_t;
 
+/* Toàn bộ dữ liệu của một trận (tối đa 20 trận, mảng tĩnh) */
 typedef struct {
     uint8_t       active;
     uint8_t       finished;
@@ -77,8 +94,8 @@ typedef struct {
     battle_slot_t players[MAX_PLAYERS_PER_ROOM];
     battle_proj_t projs[MAX_PROJECTILES];
 
-    /* Ket qua khi finished == 1 */
-    uint32_t      winner_user_id;   /* 0 neu hoa */
+    /* Kết quả khi finished == 1 */
+    uint32_t      winner_user_id;   /* 0 nếu hoà */
     uint8_t       end_reason;       /* END_REASON_* */
 } battle_session_t;
 
@@ -91,7 +108,7 @@ battle_session_t *battle_start(battle_manager_t *bm, const room_t *room,
                                uint8_t countdown_sec, uint64_t now_ms);
 void              battle_remove(battle_session_t *b);
 
-/* Tim tran theo token; *out_slot la dau si so huu token do */
+/* Tìm trận theo token; *out_slot là đấu sĩ sở hữu token đó */
 battle_session_t *battle_find_by_token(battle_manager_t *bm, uint32_t session_token,
                                        battle_slot_t **out_slot);
 battle_session_t *battle_find_by_user(battle_manager_t *bm, uint32_t user_id);

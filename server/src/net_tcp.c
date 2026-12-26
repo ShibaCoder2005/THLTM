@@ -1,3 +1,10 @@
+/*
+ * net_tcp.c - Cắt frame từ dòng byte TCP, gửi non-blocking
+ *
+ *    nhận:  recv ─▶ rbuf ─▶ tcp_conn_pop_frame ─▶ (header, payload)
+ *    gửi :  tcp_conn_queue_frame ─▶ wbuf ─▶ tcp_conn_flush ─▶ send
+ */
+
 #include "net_tcp.h"
 
 #include <arpa/inet.h>
@@ -7,6 +14,7 @@
 #include <sys/socket.h>
 #include <unistd.h>
 
+/* socket non-blocking ─▶ SO_REUSEADDR (chạy lại server ngay được) ─▶ bind mọi địa chỉ */
 int net_bind(int sock_type, uint16_t port) {
     int fd = socket(AF_INET, sock_type | SOCK_NONBLOCK, 0);
     int reuse = 1;
@@ -35,8 +43,8 @@ void tcp_conn_init(tcp_conn_t *conn, int fd) {
 }
 
 tcp_io_result_t tcp_conn_read(tcp_conn_t *conn) {
-    /* epoll level-triggered: moi lan chi can recv() 1 lan, con du lieu thi epoll bao tiep.
-     * rbuf luon con cho trong vi pop_frame() da lay het cac frame hoan chinh. */
+    /* epoll level-triggered: mỗi lần chỉ cần recv() 1 lần, còn dữ liệu thì epoll báo tiếp.
+     * rbuf luôn còn chỗ trống vì pop_frame() đã lấy hết các frame hoàn chỉnh. */
     ssize_t n = recv(conn->fd, conn->rbuf + conn->rlen, sizeof(conn->rbuf) - conn->rlen, 0);
 
     if (n == 0) {
@@ -49,6 +57,15 @@ tcp_io_result_t tcp_conn_read(tcp_conn_t *conn) {
     return TCP_IO_OK;
 }
 
+/*
+ * Lấy 1 frame hoàn chỉnh ra khỏi rbuf
+ *
+ *    rbuf: [ header 8B ][ payload N byte ][ phần đầu frame sau ... ]
+ *           └──────── frame = 8 + N ────┘
+ *    chưa đủ 8, hoặc chưa đủ 8 + N  ─▶ trả 0, chờ recv tiếp
+ *    đủ                             ─▶ chép ra, dồn phần còn lại về đầu, trả 1
+ *    magic sai / N quá lớn          ─▶ trả -1, main.c sẽ ngắt kết nối
+ */
 int tcp_conn_pop_frame(tcp_conn_t *conn, tcp_header_t *hdr_out,
                        uint8_t *payload_out, size_t payload_cap) {
     size_t frame_len;
@@ -73,6 +90,7 @@ int tcp_conn_pop_frame(tcp_conn_t *conn, tcp_header_t *hdr_out,
     return 1;
 }
 
+/* Nối header + payload vào cuối wbuf (chưa gửi). Không đủ chỗ thì bỏ cả frame. */
 int tcp_conn_queue_frame(tcp_conn_t *conn, uint8_t opcode, uint8_t status,
                          uint8_t seq, const void *payload, uint32_t payload_len) {
     tcp_header_t hdr;
@@ -95,6 +113,7 @@ int tcp_conn_queue_frame(tcp_conn_t *conn, uint8_t opcode, uint8_t status,
     return 0;
 }
 
+/* Gửi đến khi hết wbuf hoặc socket đầy (EAGAIN). MSG_NOSIGNAL: không bị SIGPIPE. */
 tcp_io_result_t tcp_conn_flush(tcp_conn_t *conn) {
     while (conn->wlen > 0) {
         ssize_t n = send(conn->fd, conn->wbuf, conn->wlen, MSG_NOSIGNAL);

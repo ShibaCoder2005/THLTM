@@ -24,6 +24,20 @@ import ui.LobbyPanel;
 import ui.LoginPanel;
 import ui.WaitingRoomPanel;
 
+/**
+ * Điểm khởi động: tạo cửa sổ, 4 màn hình (CardLayout) và nối chúng với mạng.
+ * <pre>
+ *    ┌───────┐ đăng nhập  ┌───────┐ tạo / vào  ┌───────┐ GAME_START ┌───────┐
+ *    │ LOGIN │───────────▶│ LOBBY │───────────▶│ ROOM  │───────────▶│ ARENA │
+ *    │       │◀───────────│       │◀───────────│       │◀───────────│       │
+ *    └───┬───┘ đăng xuất  └───────┘ rời phòng  └───────┘  "Ready"   └───┬───┘
+ *        │                    ▲                                         │
+ *        │                    └───────────────── "Back" ────────────────┘
+ *        └──── Chơi Offline 1v1 ──▶ ARENA (không dùng mạng)
+ *
+ *  Mất kết nối ở bất kỳ màn nào ─▶ về LOGIN.
+ * </pre>
+ */
 public class Main {
     private static final String CARD_LOGIN = "LOGIN";
     private static final String CARD_LOBBY = "LOBBY";
@@ -50,6 +64,7 @@ public class Main {
         final WaitingRoomPanel[] roomRef = new WaitingRoomPanel[1];
         final String[] currentCard = { CARD_LOGIN };
 
+        /* [1] sự kiện từ server ─▶ cập nhật màn hình */
         OnlineClientManager net = new OnlineClientManager(new OnlineClientManager.Listener() {
             @Override
             public void onAuthStatus(boolean ok, String message) {
@@ -151,6 +166,8 @@ public class Main {
         });
         netRef[0] = net;
         gamePanel.netManager = net;
+
+        /* [2] nút trên màn kết quả trận */
         gamePanel.onlineCallbacks = new GamePanel.OnlineArenaCallbacks() {
             @Override
             public void onBackToLobby() {
@@ -170,6 +187,7 @@ public class Main {
             }
         };
 
+        /* [3] thao tác trên 3 màn hình Swing */
         loginRef[0] = new LoginPanel(new LoginPanel.Actions() {
             @Override
             public void onLogin(String host, int port, String username, String password) {
@@ -263,6 +281,7 @@ public class Main {
             }
         });
 
+        /* [4] ghép 4 màn hình vào cửa sổ và chạy game thread */
         root.add(loginRef[0], CARD_LOGIN);
         root.add(lobbyRef[0], CARD_LOBBY);
         root.add(roomRef[0], CARD_ROOM);

@@ -3,6 +3,10 @@ package object;
 import entity.Entity;
 import main.GamePanel;
 
+/**
+ * Kiếm gỗ.
+ * <pre>   damage 4 | attackArea 30x30</pre>
+ */
 public class OBJ_Sword_Normal extends Entity {
 
     public OBJ_Sword_Normal(GamePanel gp) {

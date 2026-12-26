@@ -23,6 +23,19 @@ import subprocess
 import sys
 import time
 
+# Sơ đồ kiểm thử đầu-cuối
+#
+#    script này                                  tiến trình server thật
+#    ┌───────────────┐   TCP (TcpPeer)          ┌─────────────────────┐
+#    │ client giả A  │◀────────────────────────▶│                     │
+#    │ client giả B  │◀────────────────────────▶│  server (hoặc bản   │
+#    │               │   UDP (socket)           │  AddressSanitizer)  │
+#    │               │◀────────────────────────▶│                     │
+#    └───────────────┘   cuối: SIGTERM ────────▶└─────────────────────┘
+#
+# Thứ tự: 1 auth ─▶ 2 chat ─▶ 3 phòng ─▶ 4 ready ─▶ 5 UDP ─▶ 6 đầu hàng/Elo
+#         ─▶ 7 rematch, mất kết nối ─▶ 8 tắt server sạch
+
 TCP_MAGIC = 0xAA
 UDP_MAGIC = 0x55
 
@@ -71,6 +84,9 @@ END_REASON_SURRENDER = 2
 END_REASON_DISCONNECT = 3
 
 
+# ══════════════════════════════════════════════════════════════════════
+# Hàm phụ: băm, đệm chuỗi, đọc đủ số byte
+# ══════════════════════════════════════════════════════════════════════
 def sha256_hex(s: str) -> bytes:
     return hashlib.sha256(s.encode("utf-8")).hexdigest().encode("ascii")
 
@@ -94,6 +110,9 @@ def recv_exact(sock: socket.socket, n: int) -> bytes:
     return bytes(buf)
 
 
+# ══════════════════════════════════════════════════════════════════════
+# Client TCP giả: đóng / mở frame 8 byte
+# ══════════════════════════════════════════════════════════════════════
 class TcpPeer:
     def __init__(self, host: str, port: int):
         self.sock = socket.create_connection((host, port), timeout=5.0)
@@ -123,6 +142,9 @@ class TcpPeer:
         self.sock.close()
 
 
+# ══════════════════════════════════════════════════════════════════════
+# Đóng gói và đọc payload
+# ══════════════════════════════════════════════════════════════════════
 def pack_auth(user: str, pw: str) -> bytes:
     return pad_bytes(user, 32) + sha256_hex(pw)
 
@@ -149,6 +171,9 @@ def parse_snapshot(data: bytes):
     return seq, tick, rem_sec, map_id, mode, p1, p2
 
 
+# ══════════════════════════════════════════════════════════════════════
+# Kịch bản kiểm thử
+# ══════════════════════════════════════════════════════════════════════
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--bin", required=True)
@@ -175,7 +200,7 @@ def main():
     )
 
     try:
-        # Wait for startup line
+        # Chờ server in dòng báo đã khởi động
         line = proc.stdout.readline().decode("utf-8", errors="replace").strip()
         assert "listening" in line, f"Server failed to start: {line} | {proc.stderr.read().decode()}"
         print(f"[INFO] {line}")
@@ -184,7 +209,7 @@ def main():
         c2 = TcpPeer("127.0.0.1", args.tcp_port)
         c_dup = TcpPeer("127.0.0.1", args.tcp_port)
 
-        # 1. PING/PONG + Auth + anti-duplicate login
+        # 1. PING/PONG + đăng ký/đăng nhập + chống đăng nhập đúp
         c1.send_frame(OP_TCP_PING)
         op, st, _, pl = c1.recv_frame()
         assert op == OP_TCP_PONG and st == STATUS_OK and pl == b""
@@ -206,13 +231,13 @@ def main():
         c_dup.close()
         print("[PASS] E2E 1: Auth & anti-duplicate login")
 
-        # 2. Lobby Chat Ring Buffer (290B fixed)
+        # 2. Ring Buffer chat sảnh (gói cố định 290B)
         c1.send_frame(OP_TCP_CHAT_MSG, pack_chat("spoofed", "Hello lobby!"))
         st, pl = c1.recv_until(OP_TCP_CHAT_MSG)
         assert st == STATUS_OK
         assert parse_chat(pl) == ("alice", "Hello lobby!")
 
-        # bob logs in AFTER alice chatted -> must receive Ring Buffer replay!
+        # bob đăng nhập SAU khi alice chat -> phải nhận lại lịch sử từ Ring Buffer
         c2.send_frame(OP_TCP_LOGIN_REQ, pack_auth("bob", "pass456"))
         st, pl = c2.recv_until(OP_TCP_LOGIN_RESP)
         assert st == STATUS_OK and len(pl) == 48
@@ -221,7 +246,7 @@ def main():
         assert st == STATUS_OK and parse_chat(pl) == ("alice", "Hello lobby!")
         print("[PASS] E2E 2: Lobby Chat 290B & Ring Buffer replay")
 
-        # 3. Room Create (4B), List, Join (0B + ROOM_UPDATE)
+        # 3. Tạo phòng (4B), liệt kê, vào phòng (0B + ROOM_UPDATE)
         req_room = pad_bytes("Volcano_1", 32) + struct.pack("!BBBB", 1, 0x03, 0, 0)
         c1.send_frame(OP_TCP_ROOM_CREATE_REQ, req_room)
         st, pl = c1.recv_until(OP_TCP_ROOM_CREATE_RESP)
@@ -241,7 +266,7 @@ def main():
         st, upd1 = c1.recv_until(OP_TCP_ROOM_UPDATE)
         st, upd2 = c2.recv_until(OP_TCP_ROOM_UPDATE)
         assert len(upd1) == 120 and len(upd2) == 120
-        # Room Chat isolation: alice & bob receive, a lobby user would not
+        # Chat phòng tách biệt: alice và bob nhận, người ở sảnh không nhận
         c1.send_frame(OP_TCP_CHAT_MSG, pack_chat("alice", "glhf!"))
         st, rc1 = c1.recv_until(OP_TCP_CHAT_MSG)
         st, rc2 = c2.recv_until(OP_TCP_CHAT_MSG)
@@ -260,27 +285,27 @@ def main():
         assert slot1 == 0 and slot2 == 1 and map1 == 1 and mode1 == 0x03 and cd1 == 1
         print("[PASS] E2E 4: Ready (1B) -> GAME_START")
 
-        # 5. UDP PING/PONG + Handshake + Countdown lock + Movement + Emote
+        # 5. UDP PING/PONG + handshake + khoá khi đếm ngược + di chuyển + biểu cảm
         u1 = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         u2 = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         u1.settimeout(2.0)
         u2.settimeout(2.0)
         srv_addr = ("127.0.0.1", args.udp_port)
 
-        # Real UDP PING/PONG
+        # PING/PONG qua UDP thật
         u1.sendto(struct.pack("!BBHIQ", UDP_MAGIC, OP_UDP_PING, 9, tok1, 12345678), srv_addr)
         pong, _ = u1.recvfrom(512)
         m, op, seq, tok, ts = struct.unpack("!BBHIQ", pong)
         assert m == UDP_MAGIC and op == OP_UDP_PONG and seq == 9 and ts == 12345678
 
-        # Handshake
+        # Bắt tay UDP
         u1.sendto(struct.pack("!BBHIB", UDP_MAGIC, OP_UDP_HANDSHAKE, 1, tok1, 0), srv_addr)
         u2.sendto(struct.pack("!BBHIB", UDP_MAGIC, OP_UDP_HANDSHAKE, 1, tok2, 1), srv_addr)
         ack1, _ = u1.recvfrom(512)
         ack2, _ = u2.recvfrom(512)
         assert ack1[1] == OP_UDP_HANDSHAKE_ACK and ack2[1] == OP_UDP_HANDSHAKE_ACK
 
-        # Send movement immediately during countdown -> position must remain locked at spawn (128, 384)
+        # Gửi phím đi ngay lúc đếm ngược -> vị trí vẫn phải ở điểm xuất phát (128, 384)
         u1.sendto(struct.pack("!BBHIIBBH", UDP_MAGIC, OP_UDP_INPUT, 2, tok1, 1, BTN_RIGHT, EMOTE_YAY, 0), srv_addr)
         deadline = time.monotonic() + 0.25
         u1.settimeout(0.05)
@@ -296,10 +321,10 @@ def main():
         _, _, rem_cd, _, _, p1_cd, _ = parse_snapshot(snap)
         assert p1_cd[0] == 128 and p1_cd[1] == 384 and rem_cd == 99, f"Countdown lock failed: {p1_cd}, rem={rem_cd}"
 
-        # Wait past 1s countdown, then move right + send outdated seq (should be ignored)
+        # Chờ hết 1s đếm ngược rồi đi phải + gửi seq cũ (phải bị bỏ qua)
         time.sleep(1.0)
         u1.sendto(struct.pack("!BBHIIBBH", UDP_MAGIC, OP_UDP_INPUT, 3, tok1, 2, BTN_RIGHT, EMOTE_YAY, 0), srv_addr)
-        u1.sendto(struct.pack("!BBHIIBBH", UDP_MAGIC, OP_UDP_INPUT, 1, tok1, 3, BTN_LEFT, 0, 0), srv_addr)  # stale!
+        u1.sendto(struct.pack("!BBHIIBBH", UDP_MAGIC, OP_UDP_INPUT, 1, tok1, 3, BTN_LEFT, 0, 0), srv_addr)  # seq cũ
         deadline = time.monotonic() + 0.30
         snap = None
         while time.monotonic() < deadline:
@@ -316,7 +341,7 @@ def main():
         assert map_s == 1 and mode_s == 0x03
         print(f"[PASS] E2E 5: UDP PING/PONG, Countdown lock, 60Hz Snapshot (x=128->{p1_after[0]}), stale seq filter, Emote")
 
-        # 5b. P2 opens a 2nd socket claiming slot 0 with its own token -> must not control P1
+        # 5b. P2 mở socket thứ 2, khai slot 0 với token của mình -> không được điều khiển P1
         ux = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         ux.sendto(struct.pack("!BBHIB", UDP_MAGIC, OP_UDP_HANDSHAKE, 1, tok2, 0), srv_addr)
         u1.sendto(struct.pack("!BBHIIBBH", UDP_MAGIC, OP_UDP_INPUT, 100, tok1, 100, 0, 0, 0), srv_addr)
@@ -341,7 +366,7 @@ def main():
         assert 58.5 < hz < 61.5, f"Tick rate {hz:.2f} Hz, expected 60"
         print(f"[PASS] E2E 5b: Slot hijack rejected, tick rate {hz:.2f} Hz")
 
-        # 6. Surrender -> GAME_OVER + ELO_UPDATE + LEADERBOARD
+        # 6. Đầu hàng -> GAME_OVER + ELO_UPDATE + LEADERBOARD
         c2.send_frame(OP_TCP_SURRENDER_REQ)
         st, over = c1.recv_until(OP_TCP_GAME_OVER)
         win_id, reason, _, _, _ = struct.unpack("!IBBBB", over)
@@ -361,14 +386,14 @@ def main():
         assert top_uid == p1_uid and top_elo == 1016 and top_w == 1 and top_l == 0
         print("[PASS] E2E 6: Surrender, GAME_OVER, ELO_UPDATE (+16), Leaderboard")
 
-        # 7. Rematch in same room + TCP drop disconnect
+        # 7. Đấu lại trong cùng phòng + đứt kết nối TCP
         c1.send_frame(OP_TCP_ROOM_READY_REQ, b"\x01")
         c2.send_frame(OP_TCP_ROOM_READY_REQ, b"\x01")
         st, gs1_r2 = c1.recv_until(OP_TCP_GAME_START)
         st, gs2_r2 = c2.recv_until(OP_TCP_GAME_START)
         assert len(gs1_r2) == 16 and len(gs2_r2) == 16
 
-        # Nobody handshakes UDP -> match must end by timeout (draw), not hang
+        # Không ai handshake UDP -> trận phải kết thúc do timeout (hoà), không treo
         t0 = time.monotonic()
         st, over_to = c1.recv_until(OP_TCP_GAME_OVER)
         win_to, reason_to, _, _, _ = struct.unpack("!IBBBB", over_to)
@@ -380,7 +405,7 @@ def main():
         c2.recv_until(OP_TCP_GAME_START)
         print("[PASS] E2E 7a: No-handshake match ends by UDP timeout")
 
-        # Abrupt TCP drop from c1 -> c2 must win with END_REASON_DISCONNECT
+        # c1 đứt TCP đột ngột -> c2 phải thắng với END_REASON_DISCONNECT
         c1.close()
         st, over2 = c2.recv_until(OP_TCP_GAME_OVER)
         win_id2, reason2, _, _, _ = struct.unpack("!IBBBB", over2)

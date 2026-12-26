@@ -3,6 +3,10 @@ package object;
 import entity.Projectile;
 import main.GamePanel;
 
+/**
+ * Skill F.
+ * <pre>   damage 6 | speed 5 px/khung | sống 50 khung | ảnh riêng cho 4 hướng</pre>
+ */
 public class OBJ_Fireball extends Projectile {
 
     public OBJ_Fireball(GamePanel gp) {

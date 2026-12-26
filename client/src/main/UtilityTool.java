@@ -4,6 +4,9 @@ import java.awt.Graphics2D;
 import java.awt.RenderingHints;
 import java.awt.image.BufferedImage;
 
+/**
+ * Phóng/thu ảnh sprite về kích thước ô.
+ */
 public class UtilityTool {
     public BufferedImage scaleImage(BufferedImage original, int width, int height) {
         return scaleImage(original, width, height, false);

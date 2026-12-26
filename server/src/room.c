@@ -1,3 +1,16 @@
+/*
+ * room.c - Quản lý 20 phòng 1v1 (mảng tĩnh)
+ *
+ *    yêu cầu từ main.c ─▶ kiểm tra ─▶ sửa mảng rooms[] ─▶ trả STATUS_*
+ *    (file này không đụng tới socket)
+ *
+ *    ┌─ room_t ───────────────────────────────────────────────┐
+ *    │ room_id, tên, map, chế độ, trạng thái                  │
+ *    │ p1 (host) ready?  token[0]                             │
+ *    │ p2 (guest) ready? token[1]      has_p2                 │
+ *    └────────────────────────────────────────────────────────┘
+ */
+
 #include "room.h"
 
 #include <arpa/inet.h>
@@ -6,6 +19,10 @@
 #include <string.h>
 
 #include "utils.h"
+
+/* ══════════════════════════════════════════════════════════════════════════
+ *  [1] KIỂM TRA DỮ LIỆU VÀO
+ * ══════════════════════════════════════════════════════════════════════════ */
 
 static int is_valid_map(uint8_t map_id) {
     return (map_id == MAP_ARENA_CLASSIC || map_id == MAP_VOLCANO_LAVA) ? 1 : 0;
@@ -24,7 +41,7 @@ uint8_t room_validate_name(const char *raw_name, size_t max_len) {
     size_t len = strnlen(raw_name, max_len);
     size_t i;
 
-    /* len == max_len: khong co '\0' ket thuc; strspn == len: toan khoang trang */
+    /* len == max_len: không có '\0' kết thúc; strspn == len: toàn khoảng trắng */
     if (len == max_len || len < MIN_ROOM_NAME_CHARS || strspn(raw_name, " ") == len) {
         return STATUS_ERR_INVALID;
     }
@@ -36,7 +53,7 @@ uint8_t room_validate_name(const char *raw_name, size_t max_len) {
     return STATUS_OK;
 }
 
-/* Moi nguoi ve trang thai cho: chua san sang, token cu het hieu luc */
+/* Về trạng thái chờ: bỏ Ready, huỷ token cũ, đặt FULL hoặc WAITING theo số người */
 static void reset_ready(room_t *r) {
     r->p1_ready = 0;
     r->p2_ready = 0;
@@ -44,6 +61,14 @@ static void reset_ready(room_t *r) {
     memset(r->player_tokens, 0, sizeof(r->player_tokens));
 }
 
+/* ══════════════════════════════════════════════════════════════════════════
+ *  [2] TẠO / LIỆT KÊ / VÀO / RỜI PHÒNG
+ * ══════════════════════════════════════════════════════════════════════════ */
+
+/*
+ * Thứ tự kiểm tra:  đã ở phòng khác? ─▶ tên ─▶ map, chế độ ─▶ trùng tên
+ * ─▶ còn ô trống?
+ */
 uint8_t room_create(room_manager_t *mgr,
                     const room_player_t *host,
                     const tcp_room_create_req_t *req,
@@ -92,6 +117,11 @@ uint8_t room_create(room_manager_t *mgr,
     return STATUS_OK;
 }
 
+/*
+ * Đóng gói danh sách phòng cho ROOM_LIST_RESP
+ *
+ *    out_buf: [count 2B BE][ phòng 1: 40B ][ phòng 2: 40B ] ...
+ */
 size_t room_serialize_list(const room_manager_t *mgr,
                            uint8_t *out_buf,
                            size_t buf_cap) {
@@ -129,6 +159,7 @@ size_t room_serialize_list(const room_manager_t *mgr,
     return offset;
 }
 
+/* Vào phòng làm P2: phòng phải tồn tại, chưa đấu, còn chỗ */
 uint8_t room_join(room_manager_t *mgr,
                   uint32_t room_id,
                   const room_player_t *guest) {
@@ -155,6 +186,12 @@ uint8_t room_join(room_manager_t *mgr,
     return STATUS_OK;
 }
 
+/*
+ * Ba trường hợp
+ *    chỉ có 1 người      ─▶ xoá phòng (out_destroyed = 1)
+ *    host rời, có P2     ─▶ P2 lên làm host
+ *    guest rời           ─▶ host ở lại
+ */
 uint8_t room_leave(room_manager_t *mgr,
                    uint32_t user_id,
                    uint32_t *out_room_id,
@@ -171,13 +208,13 @@ uint8_t room_leave(room_manager_t *mgr,
     *out_room_id = r->room_id;
 
     if (!r->has_p2) {
-        /* Phong rong: giai phong ngay lap tuc */
+        /* Phòng rỗng: giải phóng ngay lập tức */
         memset(r, 0, sizeof(*r));
         *out_destroyed = 1;
         return STATUS_OK;
     }
     if (r->p1.user_id == user_id) {
-        /* Chuyen quyen chu phong cho P2 */
+        /* Chuyển quyền chủ phòng cho P2 */
         r->p1 = r->p2;
     }
     memset(&r->p2, 0, sizeof(r->p2));
@@ -187,6 +224,11 @@ uint8_t room_leave(room_manager_t *mgr,
     return STATUS_OK;
 }
 
+/* ══════════════════════════════════════════════════════════════════════════
+ *  [3] READY / BẮT ĐẦU / KẾT THÚC TRẬN
+ * ══════════════════════════════════════════════════════════════════════════ */
+
+/* Gói GAME_START riêng cho một người (token và slot của chính họ) */
 static void fill_game_start(const room_t *r, uint8_t slot, uint16_t udp_port,
                             tcp_game_start_t *out_net) {
     memset(out_net, 0, sizeof(*out_net));
@@ -199,6 +241,10 @@ static void fill_game_start(const room_t *r, uint8_t slot, uint16_t udp_port,
     out_net->countdown_sec = (uint8_t)ROOM_DEFAULT_COUNTDOWN;
 }
 
+/*
+ * Đổi cờ Ready. Khi đủ 2 người và cả 2 Ready:
+ *    phòng ─▶ IN_BATTLE, sinh token, *out_started = 1 và điền 2 gói GAME_START
+ */
 uint8_t room_set_ready(room_manager_t *mgr,
                        uint32_t user_id,
                        uint8_t ready,
@@ -220,7 +266,10 @@ uint8_t room_set_ready(room_manager_t *mgr,
     }
 
     if (r->has_p2 && r->p1_ready && r->p2_ready) {
-        /* Moi nguoi 1 token rieng (P1 chan, P2 le), khac 0: token quyet dinh slot tren kenh UDP */
+        /*
+         * Token dùng rand(): P1 số chẵn >= 2, P2 = P1 + 1. Khác nhau và khác 0.
+         * Token quyết định slot trên kênh UDP.
+         */
         uint32_t token = 2u + ((uint32_t)rand() & ~1u);
 
         r->status = ROOM_IN_BATTLE;
@@ -246,6 +295,7 @@ void room_set_player_elo(room_manager_t *mgr, uint32_t user_id, int32_t elo) {
     }
 }
 
+/* Hết trận: giữ nguyên 2 người, chỉ bỏ Ready để đấu lại */
 uint8_t room_end_battle(room_manager_t *mgr, uint32_t room_id) {
     room_t *r = room_find_by_id(mgr, room_id);
 
@@ -256,6 +306,7 @@ uint8_t room_end_battle(room_manager_t *mgr, uint32_t room_id) {
     return STATUS_OK;
 }
 
+/* Đóng gói ROOM_UPDATE (120 byte) từ trạng thái hiện tại của phòng */
 uint8_t room_build_update(room_manager_t *mgr,
                           uint32_t room_id,
                           tcp_room_update_t *out_net) {
@@ -284,6 +335,10 @@ uint8_t room_build_update(room_manager_t *mgr,
 
     return STATUS_OK;
 }
+
+/* ══════════════════════════════════════════════════════════════════════════
+ *  [4] TÌM PHÒNG
+ * ══════════════════════════════════════════════════════════════════════════ */
 
 room_t *room_find_by_id(room_manager_t *mgr, uint32_t room_id) {
     size_t i;

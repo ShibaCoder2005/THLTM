@@ -17,6 +17,17 @@ import object.OBJ_Plasma;
 import object.OBJ_Shield_Wood;
 import object.OBJ_Sword_Normal;
 
+/**
+ * Đấu sĩ. Hai cách được điều khiển:
+ * <pre>
+ *    OFFLINE: phím ─▶ controls ─▶ update()          (tự tính di chuyển, máu)
+ *    ONLINE : snapshot ─▶ applyNetState() ─▶ interpolateStep()   (chỉ vẽ lại)
+ *
+ *  Nhát chém (timers.spriteCounter)
+ *    1 ─── 5      6 ─────────────── 25      26
+ *    [ vung ]     [ có thể trúng     ]      [ xong ]
+ * </pre>
+ */
 public class Fighter extends Entity {
     public static final int MOVE_SPEED = 5;
     public static final int MAX_LIFE = 80;
@@ -33,7 +44,7 @@ public class Fighter extends Entity {
 
     private boolean attackHit;
 
-    /* Online LERP interpolation & emote display */
+    /* Nội suy (LERP) khi chơi online và hiển thị biểu cảm */
     private float targetX;
     private float targetY;
     private float renderX;
@@ -58,6 +69,10 @@ public class Fighter extends Entity {
         getFighterImage();
         loadSlashEffects();
     }
+
+    /* ══════════════════════════════════════════════════════════════════════════
+     *  [1] KHỞI TẠO
+     * ══════════════════════════════════════════════════════════════════════════ */
 
     public void setDefaultValues() {
         position.worldX = gp.tileSize * spawnCol;
@@ -90,6 +105,11 @@ public class Fighter extends Entity {
         netInitialized = false;
     }
 
+    /* ══════════════════════════════════════════════════════════════════════════
+     *  [2] ONLINE: nhận trạng thái từ server
+     * ══════════════════════════════════════════════════════════════════════════ */
+
+    /* Lệch hơn 2 ô so với đang vẽ (hoặc lần đầu) thì nhảy thẳng, không trượt */
     public void applyNetState(FighterState st) {
         if (!netInitialized || Math.abs(st.posX() - renderX) > gp.tileSize * 2
                 || Math.abs(st.posY() - renderY) > gp.tileSize * 2) {
@@ -112,6 +132,13 @@ public class Fighter extends Entity {
         emoteId = st.emoteId();
     }
 
+    /*
+     * Nội suy (LERP) để chuyển động mượt giữa các snapshot
+     *
+     *    mỗi khung:  render += 0.25 x (target - render)
+     *
+     *    render ○──────▶○────▶○──▶○─▶○ ● target
+     */
     public void interpolateStep() {
         if (!netInitialized) {
             return;
@@ -123,6 +150,11 @@ public class Fighter extends Entity {
     }
 
     @Override
+
+    /* ══════════════════════════════════════════════════════════════════════════
+     *  [3] OFFLINE: tự mô phỏng
+     * ══════════════════════════════════════════════════════════════════════════ */
+
     public void update() {
         if (flags.dying || flags.alive == false) {
             return;
@@ -259,6 +291,11 @@ public class Fighter extends Entity {
         flags.attacking = false;
     }
 
+    /*
+     * Offline: tạm dịch solidArea 16x16 ra trước 30 px (checkFighter cộng thêm
+     * speed) rồi xét giao. Server dùng hình liền 16x30 / 30x16, nên tầm chém online
+     * và offline không giống hệt nhau.
+     */
     private void resolveSlashHit() {
         int currentWorldX = position.worldX;
         int currentWorldY = position.worldY;
@@ -312,6 +349,7 @@ public class Fighter extends Entity {
         }
     }
 
+    /* Chỉ gọi ở offline; online server báo GAME_OVER */
     public void die() {
         if (flags.dying) {
             return;
@@ -321,6 +359,10 @@ public class Fighter extends Entity {
         combat.life = 0;
         gp.onFighterDown(this);
     }
+
+    /* ══════════════════════════════════════════════════════════════════════════
+     *  [4] VẼ
+     * ══════════════════════════════════════════════════════════════════════════ */
 
     public void getFighterImage() {
         WalkSpriteLoader.loadFourDirections(this, spriteBasePath, gp.tileSize);

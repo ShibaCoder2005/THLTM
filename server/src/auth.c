@@ -1,3 +1,13 @@
+/*
+ * auth.c - Bảng phiên, đăng ký / đăng nhập, lịch sử chat sảnh
+ *
+ *    slots[64]:  [fd=5 IN_ROOM][trống][fd=7 UNAUTH][trống] ...
+ *                 sess_add lấy ô trống đầu tiên; sess_remove đóng fd và xoá ô.
+ *
+ *    LOGIN_REQ ─▶ phiên đang UNAUTH? ─▶ DB đúng mật khẩu? ─▶ chưa online? ─▶ IN_LOBBY
+ *                   └ BAD_STATE            └ AUTH / INVALID     └ ALREADY_ON
+ */
+
 #include "auth.h"
 
 #include <arpa/inet.h>
@@ -5,6 +15,10 @@
 #include <unistd.h>
 
 #include "utils.h"
+
+/* ══════════════════════════════════════════════════════════════════════════
+ *  [1] BẢNG PHIÊN
+ * ══════════════════════════════════════════════════════════════════════════ */
 
 void sess_mgr_init(session_manager_t *sm) {
     size_t i;
@@ -70,7 +84,11 @@ client_session_t *sess_find_by_user(session_manager_t *sm, uint32_t user_id) {
     return NULL;
 }
 
-/* Tach username/hash tu goi tin thanh chuoi C luon co '\0' ket thuc */
+/* ══════════════════════════════════════════════════════════════════════════
+ *  [2] ĐĂNG KÝ / ĐĂNG NHẬP / ĐĂNG XUẤT
+ * ══════════════════════════════════════════════════════════════════════════ */
+
+/* Tách username/hash từ gói tin thành chuỗi C luôn có '\0' kết thúc */
 static void unpack_auth_req(const tcp_auth_req_t *req, char *username, char *pass_hash) {
     util_copy_str(username, MAX_USERNAME_LEN, req->username);
     memcpy(pass_hash, req->password_hash, PASSWORD_HASH_LEN);
@@ -101,7 +119,7 @@ uint8_t auth_handle_login(session_manager_t *sm, sqlite3 *db, client_session_t *
         return rc;
     }
 
-    /* Chong dang nhap dup tren 2 ket noi */
+    /* Chống đăng nhập đúp trên 2 kết nối */
     if (sess_find_by_user(sm, user.id) != NULL) {
         return STATUS_ERR_ALREADY_ON;
     }
@@ -133,6 +151,11 @@ void auth_handle_logout(client_session_t *s) {
     memset(s->username, 0, sizeof(s->username));
 }
 
+/* ══════════════════════════════════════════════════════════════════════════
+ *  [3] RING BUFFER CHAT SẢNH
+ * ══════════════════════════════════════════════════════════════════════════ */
+
+/* Ghi vào head rồi tiến head; đầy 30 tin thì tin cũ nhất bị đè */
 void lobby_chat_push(lobby_chat_ring_t *ring, const tcp_chat_msg_t *msg_net) {
     memcpy(&ring->msgs[ring->head], msg_net, sizeof(tcp_chat_msg_t));
     ring->head = (ring->head + 1u) % LOBBY_CHAT_HISTORY_MAX;
@@ -141,6 +164,12 @@ void lobby_chat_push(lobby_chat_ring_t *ring, const tcp_chat_msg_t *msg_net) {
     }
 }
 
+/*
+ * Phát lại từ cũ đến mới:  start = head - count (đi vòng)
+ *
+ *       [ 7 ][ 8 ][ 9 ][ 4 ][ 5 ][ 6 ]     head = 3, count = 6
+ *                       ▲ start = head      phát 4, 5, 6, 7, 8, 9
+ */
 void lobby_chat_replay(const lobby_chat_ring_t *ring, client_session_t *target) {
     size_t start;
     size_t i;

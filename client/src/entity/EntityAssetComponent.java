@@ -6,6 +6,9 @@ import javax.imageio.ImageIO;
 import main.ResourceLoader;
 import main.UtilityTool;
 
+/**
+ * Thành phần nạp ảnh PNG và phóng về đúng cỡ.
+ */
 class EntityAssetComponent {
 
     BufferedImage setup(Entity entity, String imagePath, int width, int height) {

@@ -5,7 +5,12 @@ import java.awt.image.BufferedImage;
 import entity.data.EntitySprites;
 
 /**
- * Di chuyển 4 hướng: mỗi hướng 3 frame — 1 đứng im, 2 bước chân trái, 3 bước chân phải.
+ * Hoạt ảnh đi bộ 4 hướng, mỗi hướng 3 khung.
+ * <pre>
+ *    1 đứng ──▶ 2 chân trái ──▶ 3 chân phải ──▶ 2 ──▶ 3 ──▶ ...
+ *      ▲                                                     │
+ *      └──────────────── ngừng di chuyển ────────────────────┘
+ * </pre>
  */
 public final class WalkAnimation {
 

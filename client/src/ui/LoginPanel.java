@@ -18,7 +18,19 @@ import javax.swing.SwingConstants;
 import net.Protocol;
 
 /**
- * LoginPanel - Man hinh Dang nhap / Dang ky / Chon che do Offline 1v1.
+ * Màn đăng nhập / đăng ký / chơi offline.
+ * <pre>
+ * ┌──────────────────────────────────────────────────────────────────┐
+ * │                      BKPvP Arena Online                          │
+ * │                                                                  │
+ * │             Server IP : [ 127.0.0.1        ]                     │
+ * │             TCP Port  : [ 5500             ]                     │
+ * │             Tai khoan : [                  ]                     │
+ * │             Mat khau  : [ ******           ]                     │
+ * │       [Dang nhap]   [Dang ky]   [Choi Offline 1v1]               │
+ * │                     dòng trạng thái                              │
+ * └──────────────────────────────────────────────────────────────────┘
+ * </pre>
  */
 public class LoginPanel extends JPanel {
     public interface Actions {

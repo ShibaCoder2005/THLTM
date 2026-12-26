@@ -2,15 +2,23 @@
 #define THLTM_MAP_MODE_H
 
 /*
- * map_mode.h - Xu ly Ban do & Che do choi phia Server (STT 9)
+ * map_mode.h - Bản đồ và chế độ chơi phía server (STT 9)
  *
- * Dong bo 100% voi BKPvP Arena:
- *   - Kich thuoc ban do: 20 x 12 tile (TILE_SIZE = 64px)
- *   - Tile solid: 1 (tuong), 3 (cot/da)
- *   - Tile walkable: 0 (san), 2 (trang tri), 4 (dung nham - Map 2 volcano.txt)
- *   - Dung nham: dung tren tile 4 bat FSTATE_BURNING, tru 2 HP moi 30 tick (4 HP/giay)
- *   - Che do Sudden Death: dem nguoc 99 giay, het gio ben nhieu HP hon thang (hoa neu bang)
- *   - Che do Double Damage: nhan doi sat thuong moi don danh
+ *   Mã ô (tile id), bản đồ 20 x 12 ô, mỗi ô 64x64 px
+ *
+ *     ┌────┬───────────┬─────────────────────┐
+ *     │ id │ ý nghĩa   │ đi qua?             │
+ *     ├────┼───────────┼─────────────────────┤
+ *     │ 0  │ sàn       │ được                │
+ *     │ 1  │ tường     │ KHÔNG               │
+ *     │ 2  │ trang trí │ được                │
+ *     │ 3  │ cột / đá  │ KHÔNG               │
+ *     │ 4  │ dung nham │ được, -2 HP/30 tick │
+ *     └────┴───────────┴─────────────────────┘
+ *     (ô 4 chỉ có ở map Volcano)
+ *
+ *   Chế độ (mode_flags, ghép được):  SUDDEN_DEATH = đếm 99 giây
+ *                                    DOUBLE_DAMAGE = sát thương x2
  */
 
 #include <stdint.h>
@@ -33,24 +41,24 @@ typedef enum {
     SD_DRAW    = 3
 } sudden_death_result_t;
 
-/* Nap ban do tich hop san. Sua arena.txt/volcano.txt cua client thi phai sua ca map_mode.c
- * (unit test so sanh 2 ben va bao loi neu lech). */
+/* Nạp bản đồ tích hợp sẵn. Sửa arena.txt/volcano.txt của client thì phải sửa cả map_mode.c
+ * (unit test so sánh 2 bên và báo lỗi nếu lệch). */
 void map_load_builtin(arena_map_t *map, uint8_t map_id);
 
-/* Kiem tra thuoc tinh o ban do */
+/* Kiểm tra thuộc tính ô bản đồ */
 int map_is_solid_tile(const arena_map_t *map, int col, int row);
 int map_is_lava_tile(const arena_map_t *map, int col, int row);
 
-/* Kiem tra va cham 4 goc cua solidArea nhan vat tai toa do the gioi (pos_x, pos_y) */
+/* Kiểm tra va chạm 4 góc của solidArea nhân vật tại toạ độ thế giới (pos_x, pos_y) */
 int map_fighter_collides_solid(const arena_map_t *map, int pos_x, int pos_y);
 int map_fighter_on_lava(const arena_map_t *map, int pos_x, int pos_y);
 
-/* Che do Double Damage */
+/* Chế độ Double Damage */
 int mode_scale_damage(int base_damage, uint8_t mode_flags);
 
 /*
- * Cap nhat hieu ung bong dung nham moi tick (chi kich hoat tren MAP_VOLCANO_LAVA).
- * Tra ve so HP thuc te da bi tru trong tick nay (0 hoac 1..LAVA_BURN_DAMAGE).
+ * Cập nhật hiệu ứng bỏng dung nham mỗi tick (chỉ kích hoạt trên MAP_VOLCANO_LAVA).
+ * Trả về số HP thực tế đã bị trừ trong tick này (0 hoặc 1..LAVA_BURN_DAMAGE).
  */
 int mode_tick_lava(const arena_map_t *map,
                    int pos_x,
@@ -59,7 +67,7 @@ int mode_tick_lava(const arena_map_t *map,
                    uint8_t *state_flags,
                    lava_burn_state_t *burn);
 
-/* Che do Sudden Death (99 giay) */
+/* Chế độ Sudden Death (99 giây) */
 uint16_t mode_remaining_sec(uint32_t elapsed_ticks, uint8_t mode_flags);
 sudden_death_result_t mode_check_sudden_death(uint32_t elapsed_ticks,
                                               uint8_t mode_flags,

@@ -20,7 +20,19 @@ import net.PacketModels.RoomUpdate;
 import net.Protocol;
 
 /**
- * WaitingRoomPanel - Phong cho 1v1 (the P1/P2, chat phong, nut Ready / Roi phong).
+ * Phòng chờ 1v1.
+ * <pre>
+ * ┌──────────────────────────────────────────────────────────────────┐
+ * │                  Phong #id - tên phòng                           │
+ * │                  Map | Chế độ                                    │
+ * │       ┌── HOST (P1) ──┐          ┌── GUEST (P2) ──┐              │
+ * │       │ tên, Elo      │          │ tên, Elo       │              │
+ * │       │ [SAN SANG]    │          │ [Chua san sang]│              │
+ * │       └───────────────┘          └────────────────┘              │
+ * │  Chat phòng ............................. [nhập tin] [Gui]       │
+ * │                [San sang]     [Roi phong]                        │
+ * └──────────────────────────────────────────────────────────────────┘
+ * </pre>
  */
 public class WaitingRoomPanel extends JPanel {
     public interface Actions {

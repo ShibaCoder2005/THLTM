@@ -15,6 +15,20 @@ import entity.role.RenderableEntity;
 import entity.role.UpdatableEntity;
 import main.GamePanel;
 
+/**
+ * Lớp gốc của mọi vật thể: ghép từ các khối dữ liệu và thành phần hành vi.
+ * <pre>
+ *                          Entity
+ *         dữ liệu (entity/data): sprites, position, flags, timers,
+ *                                combat, physics, inventory, loadout
+ *         hành vi (component)  : render, transform, asset
+ *                            │
+ *        ┌───────────────────┼─────────────────────┐
+ *     Fighter            Projectile        OBJ_Sword_Normal, OBJ_Shield_Wood
+ *   (người chơi)       ├─ OBJ_Fireball          (trang bị)
+ *                      └─ OBJ_Plasma
+ * </pre>
+ */
 public class Entity implements UpdatableEntity, RenderableEntity {
     public GamePanel gp;
 

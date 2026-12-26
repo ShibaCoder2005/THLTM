@@ -2,6 +2,13 @@ package entity;
 
 import main.GamePanel;
 
+/**
+ * Đạn bay thẳng (Fireball, Plasma).
+ * <pre>
+ *    set() ─▶ bay mỗi khung speed px ─▶ trúng đối thủ hoặc hết life ─▶ alive = false
+ *  Online: vị trí lấy từ snapshot, update() không được gọi.
+ * </pre>
+ */
 public class Projectile extends Entity {
     Entity user;
 
@@ -9,6 +16,7 @@ public class Projectile extends Entity {
         super(gp);
     }
 
+    /* Phóng đạn: đặt vị trí, hướng, chủ; chỉnh vùng va chạm theo hướng */
     public void set(int worldX, int worldY, String direction, boolean alive, Entity user) {
         this.position.worldX = worldX;
         this.position.worldY = worldY;

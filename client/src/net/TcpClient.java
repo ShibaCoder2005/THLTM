@@ -13,7 +13,13 @@ import java.util.function.Consumer;
 import net.PacketModels.TcpFrame;
 
 /**
- * TcpClient - Ket noi TCP tin cay (port 5500), xu ly framing 0xAA + length (BIG_ENDIAN).
+ * TcpClient - kết nối tin cậy (port 5500).
+ * <pre>
+ *    gửi : sendFrame ─▶ [header 8B][payload] ─▶ socket      (synchronized: không chen nhau)
+ *    nhận: readLoop (luồng riêng)
+ *          magic ─▶ opcode ─▶ status ─▶ seq ─▶ length ─▶ readFully(payload) ─▶ onFrame
+ *          lỗi hoặc EOF ─▶ onDisconnect (đúng 1 lần) ─▶ đóng socket
+ * </pre>
  */
 public class TcpClient {
     private final Socket socket;
@@ -41,6 +47,7 @@ public class TcpClient {
         this.readerThread.start();
     }
 
+    /* readFully chờ đủ số byte, nên không lo tin bị cắt hay dính nhau */
     private void readLoop() {
         try {
             while (running.get()) {

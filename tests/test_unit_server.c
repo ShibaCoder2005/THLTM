@@ -1,16 +1,34 @@
 /*
- * test_unit_server.c - Bo unit test doc lap cho cac module cua Ma Ngoc Thang
+ * test_unit_server.c - Bộ unit test độc lập cho các module của Ma Ngoc Thang
  *
- * Kiem thu:
- *   1. utils    : monotonic clock, seq wrap-around, sticky input 3 frame
- *   2. net_tcp  : fragmented read, coalesced frames, invalid magic/length, bo dem day
- *   3. room     : validation ten phong, gioi han 20 phong, trung ten, join/leave/host promotion, ready -> GAME_START
- *   4. map_mode : map tich hop khop arena.txt & volcano.txt, spawn an toan, dung nham -2HP/30tick, Sudden Death 99s, x2 dmg
- *   5. elo      : cong thuc Elo (K=32, floor 0, upset), pack big-endian, SQLite (dang ky/dang nhap, ghi tran, leaderboard)
+ * Kiểm thử:
+ *   1. utils    : đồng hồ đơn điệu, seq quay vòng, sticky input 3 khung
+ *   2. net_tcp  : đọc frame bị cắt mảnh, frame dính liền, sai magic/length, bộ đệm đầy
+ *   3. room     : kiểm tra tên phòng, giới hạn 20 phòng, trùng tên, vào/rời/đổi chủ
+ *                 phòng, ready -> GAME_START
+ *   4. map_mode : map tích hợp khớp arena.txt và volcano.txt, spawn an toàn,
+ *                 dung nham -2HP/30 tick, Sudden Death 99s, x2 sát thương
+ *   5. elo      : công thức Elo (K=32, sàn 0, cửa dưới thắng), đóng gói big-endian,
+ *                 SQLite (đăng ký/đăng nhập, ghi trận, bảng xếp hạng)
  *
- * Chay tu thu muc server/:
+ * Chạy từ thư mục server/:
  *   make test
  *   make test-asan
+ *
+ * Sơ đồ: mỗi suite gọi thẳng hàm của module, không khởi động server
+ *
+ * ┌───────┬──────────────┬───────────────────────────────┐
+ * │ Suite │ Module       │ Cách thử                      │
+ * ├───────┼──────────────┼───────────────────────────────┤
+ * │ 1     │ utils        │ gọi hàm thuần                 │
+ * │ 2     │ net_tcp      │ socketpair thay cho mạng thật │
+ * │ 3     │ room         │ room_manager_t trong RAM      │
+ * │ 4     │ map_mode     │ đọc file map của client để so │
+ * │ 5     │ elo, db      │ file SQLite tạm               │
+ * │ 6     │ game_session │ gói UDP giả, gọi battle_tick  │
+ * └───────┴──────────────┴───────────────────────────────┘
+ *
+ * CHECK(điều_kiện): sai là in file:dòng rồi dừng ngay.
  */
 
 #include <arpa/inet.h>
@@ -54,7 +72,7 @@ static void test_utils(void) {
     CHECK(t1 > 0);
     CHECK(t2 >= t1);
 
-    /* Sequence 16-bit wrap-around */
+    /* Số thứ tự 16-bit quay vòng */
     CHECK(util_seq_is_newer(10, 9) == 1);
     CHECK(util_seq_is_newer(9, 10) == 0);
     CHECK(util_seq_is_newer(10, 10) == 0);
@@ -63,7 +81,7 @@ static void test_utils(void) {
     CHECK(util_seq_is_newer(65535, 0) == 0);
     CHECK(util_seq_is_newer(65530, 5) == 0);
 
-    /* Safe NUL-padded copy */
+    /* Chép chuỗi an toàn, đệm NUL */
     memset(fixed, 'X', sizeof(fixed));
     util_copy_str(fixed, sizeof(fixed), "hello");
     CHECK(strcmp(fixed, "hello") == 0);
@@ -72,7 +90,7 @@ static void test_utils(void) {
     CHECK(strlen(fixed) == 15);
     CHECK(fixed[15] == '\0');
 
-    /* Sticky input latch 3 frame */
+    /* Sticky input giữ 3 khung */
     memset(&st, 0, sizeof(st));
     util_sticky_push(&st, BTN_ATTACK | BTN_SKILL_F);
     CHECK(util_sticky_sample(&st, BTN_UP) == (BTN_UP | BTN_ATTACK | BTN_SKILL_F));
@@ -85,7 +103,7 @@ static void test_utils(void) {
 }
 
 /* ============================================================
- * Suite 2: net_tcp (non-blocking buffer)
+ * Suite 2: net_tcp (bộ đệm non-blocking)
  * ============================================================ */
 static void test_net_tcp(void) {
     int fds[2];
@@ -96,7 +114,7 @@ static void test_net_tcp(void) {
     int rc;
     size_t i;
 
-    /* 2b. Non-blocking fragmented stream (1 byte at a time) */
+    /* 2b. Luồng bị cắt mảnh (đến từng byte một) */
     CHECK(socketpair(AF_UNIX, SOCK_STREAM | SOCK_NONBLOCK, 0, fds) == 0);
     tcp_conn_init(&conn, fds[1]);
     CHECK(tcp_conn_read(&conn) == TCP_IO_AGAIN);
@@ -128,7 +146,7 @@ static void test_net_tcp(void) {
         }
     }
 
-    /* 2c. Coalesced frames (3 frames in 1 write) + queue/flush + frame 8192B */
+    /* 2c. Nhiều frame dính liền (3 frame 1 lần ghi) + queue/flush + frame 8192B */
     {
         tcp_conn_t sender;
         tcp_conn_init(&sender, fds[0]);
@@ -158,7 +176,7 @@ static void test_net_tcp(void) {
         CHECK(tcp_conn_pop_frame(&conn, &hdr, payload_out, sizeof(payload_out)) == 0);
     }
 
-    /* 2d. Reject invalid magic */
+    /* 2d. Từ chối sai magic */
     {
         uint8_t bad[TCP_HEADER_LEN];
         memset(bad, 0, sizeof(bad));
@@ -170,7 +188,7 @@ static void test_net_tcp(void) {
     close(fds[0]);
     close(fds[1]);
 
-    /* 2e. Reject oversized length > MAX_TCP_PAYLOAD */
+    /* 2e. Từ chối length > MAX_TCP_PAYLOAD */
     CHECK(socketpair(AF_UNIX, SOCK_STREAM | SOCK_NONBLOCK, 0, fds) == 0);
     tcp_conn_init(&conn, fds[1]);
     {
@@ -185,13 +203,13 @@ static void test_net_tcp(void) {
         CHECK(tcp_conn_pop_frame(&conn, &hdr, payload_out, sizeof(payload_out)) == -1);
     }
 
-    /* 2f. Bo dem ghi day: tu choi frame, khong ghi tran */
+    /* 2f. Bộ đệm ghi đầy: từ chối frame, không ghi tràn */
     tcp_conn_init(&conn, fds[1]);
     while (tcp_conn_queue_frame(&conn, OP_TCP_CHAT_MSG, STATUS_OK, 0, payload_in, sizeof(payload_in)) == 0) {
     }
     CHECK(conn.wlen <= sizeof(conn.wbuf) && conn.wlen + TCP_HEADER_LEN + sizeof(payload_in) > sizeof(conn.wbuf));
 
-    /* 2g. Doi phuong dong ket noi */
+    /* 2g. Đối phương đóng kết nối */
     close(fds[0]);
     CHECK(tcp_conn_read(&conn) == TCP_IO_EOF);
     close(fds[1]);
@@ -236,20 +254,20 @@ static void test_room(void) {
 
     room_mgr_init(&mgr);
 
-    /* Name validation */
+    /* Kiểm tra tên phòng */
     CHECK(room_validate_name("", MAX_ROOM_NAME_LEN) == STATUS_ERR_INVALID);
     CHECK(room_validate_name("ab", MAX_ROOM_NAME_LEN) == STATUS_ERR_INVALID);
     CHECK(room_validate_name("   ", MAX_ROOM_NAME_LEN) == STATUS_ERR_INVALID);
     CHECK(room_validate_name("bad\nname", MAX_ROOM_NAME_LEN) == STATUS_ERR_INVALID);
     CHECK(room_validate_name("Room 1", MAX_ROOM_NAME_LEN) == STATUS_OK);
 
-    /* Invalid map / mode */
+    /* Map / chế độ không hợp lệ */
     req = make_room_req("InvalidMap", 9, MODE_STANDARD);
     CHECK(room_create(&mgr, &p1, &req, &room_id) == STATUS_ERR_INVALID);
     req = make_room_req("InvalidMode", MAP_ARENA_CLASSIC, 0x80u);
     CHECK(room_create(&mgr, &p1, &req, &room_id) == STATUS_ERR_INVALID);
 
-    /* Fill MAX_ROOMS (20) */
+    /* Tạo đầy MAX_ROOMS (20) */
     for (i = 0; i < MAX_ROOMS; i++) {
         char rname[MAX_ROOM_NAME_LEN];
         room_player_t host = make_player((uint32_t)(100 + i), 1000, "host");
@@ -259,21 +277,21 @@ static void test_room(void) {
         CHECK(room_create(&mgr, &host, &req, &room_id) == STATUS_OK);
     }
 
-    /* Duplicate name rejected before or after full check */
+    /* Tên trùng bị từ chối */
     req = make_room_req("Arena_00", MAP_ARENA_CLASSIC, MODE_STANDARD);
     CHECK(room_create(&mgr, &p1, &req, &room_id) == STATUS_ERR_EXISTS);
 
-    /* 21st room rejected */
+    /* Phòng thứ 21 bị từ chối */
     req = make_room_req("Arena_Overflow", MAP_ARENA_CLASSIC, MODE_STANDARD);
     CHECK(room_create(&mgr, &p1, &req, &room_id) == STATUS_ERR_ROOM_FULL);
 
-    /* Serialize list */
+    /* Đóng gói danh sách phòng */
     list_len = room_serialize_list(&mgr, list_buf, sizeof(list_buf));
     CHECK(list_len == 2 + MAX_ROOMS * sizeof(tcp_room_info_t));
     memcpy(&count_net, list_buf, sizeof(count_net));
     CHECK(ntohs(count_net) == MAX_ROOMS);
 
-    /* Free 1 slot and test full lifecycle */
+    /* Giải phóng 1 ô rồi thử trọn vòng đời phòng */
     CHECK(room_leave(&mgr, 100, &out_rid, &destroyed, &rem_uid) == STATUS_OK);
     CHECK(destroyed == 1 && rem_uid == 0);
     CHECK(room_serialize_list(&mgr, list_buf, sizeof(list_buf)) == 2 + (MAX_ROOMS - 1) * sizeof(tcp_room_info_t));
@@ -282,7 +300,7 @@ static void test_room(void) {
     CHECK(room_create(&mgr, &p1, &req, &room_id) == STATUS_OK);
     CHECK(room_create(&mgr, &p1, &req, &room_id) == STATUS_ERR_BAD_STATE);
 
-    /* Join, reject 3rd player, update packet */
+    /* Vào phòng, từ chối người thứ 3, gói ROOM_UPDATE */
     CHECK(room_join(&mgr, room_id, &p2) == STATUS_OK);
     CHECK(room_join(&mgr, room_id, &p3) == STATUS_ERR_ROOM_FULL);
     CHECK(room_join(&mgr, room_id, &p2) == STATUS_ERR_BAD_STATE);
@@ -291,13 +309,13 @@ static void test_room(void) {
     CHECK(ntohl(upd.p1_user_id) == 1 && ntohl(upd.p2_user_id) == 2);
     CHECK(upd.map_id == MAP_VOLCANO_LAVA && upd.mode_flags == MODE_SUDDEN_DEATH);
 
-    /* Host leaves -> P2 promoted to Host */
+    /* Chủ phòng rời -> P2 lên làm chủ phòng */
     CHECK(room_leave(&mgr, p1.user_id, &out_rid, &destroyed, &rem_uid) == STATUS_OK);
     CHECK(out_rid == room_id && destroyed == 0 && rem_uid == p2.user_id);
     CHECK(room_find_by_id(&mgr, room_id)->p1.user_id == p2.user_id);
     CHECK(room_find_by_id(&mgr, room_id)->status == ROOM_WAITING);
 
-    /* Rejoin & Ready -> GAME_START */
+    /* Vào lại và Ready -> GAME_START */
     CHECK(room_join(&mgr, room_id, &p3) == STATUS_OK);
     CHECK(room_set_ready(&mgr, p2.user_id, 1, 5501, &started, &gs1, &gs2) == STATUS_OK);
     CHECK(started == 0);
@@ -312,13 +330,13 @@ static void test_room(void) {
     CHECK(room_find_by_id(&mgr, room_id)->player_tokens[0] == ntohl(gs1.session_token));
     CHECK(room_find_by_id(&mgr, room_id)->player_tokens[1] == ntohl(gs2.session_token));
 
-    /* Elo moi phai xuat hien trong ROOM_UPDATE */
+    /* Elo mới phải xuất hiện trong ROOM_UPDATE */
     room_set_player_elo(&mgr, p2.user_id, 1234);
     room_set_player_elo(&mgr, p3.user_id, 987);
     CHECK(room_build_update(&mgr, room_id, &upd) == STATUS_OK);
     CHECK(ntohl((uint32_t)upd.p1_elo) == 1234 && ntohl((uint32_t)upd.p2_elo) == 987);
 
-    /* End battle resets room to ROOM_FULL */
+    /* Hết trận, phòng về ROOM_FULL */
     CHECK(room_end_battle(&mgr, room_id) == STATUS_OK);
     CHECK(room_find_by_id(&mgr, room_id)->status == ROOM_FULL);
     CHECK(room_find_by_id(&mgr, room_id)->player_tokens[0] == 0 && room_find_by_id(&mgr, room_id)->player_tokens[1] == 0);
@@ -329,7 +347,7 @@ static void test_room(void) {
 /* ============================================================
  * Suite 4: map_mode
  * ============================================================ */
-/* Doc file map cua client de doi chieu voi map tich hop cua server */
+/* Đọc file map của client để đối chiếu với map tích hợp của server */
 static void read_map_file(arena_map_t *map, uint8_t map_id, const char *path) {
     FILE *fp = fopen(path, "r");
     int r, c;
@@ -362,18 +380,18 @@ static void test_map_mode(void) {
     map_load_builtin(&m_builtin, MAP_VOLCANO_LAVA);
     CHECK(memcmp(m_file.tiles, m_builtin.tiles, sizeof(m_file.tiles)) == 0);
 
-    /* Spawn zones safe */
+    /* Vị trí xuất phát phải an toàn */
     CHECK(map_is_solid_tile(&m_file, P1_SPAWN_COL, P1_SPAWN_ROW) == 0);
     CHECK(map_is_lava_tile(&m_file, P1_SPAWN_COL, P1_SPAWN_ROW) == 0);
     CHECK(map_is_solid_tile(&m_file, P2_SPAWN_COL, P2_SPAWN_ROW) == 0);
     CHECK(map_is_lava_tile(&m_file, P2_SPAWN_COL, P2_SPAWN_ROW) == 0);
 
-    /* Outer border solid */
+    /* Viền ngoài phải là tường */
     CHECK(map_is_solid_tile(&m_file, 0, 0) == 1);
     CHECK(map_is_solid_tile(&m_file, ARENA_COLS - 1, ARENA_ROWS - 1) == 1);
     CHECK(map_is_solid_tile(&m_file, -1, 5) == 1);
 
-    /* Find a lava tile and ensure walkable */
+    /* Tìm một ô dung nham, phải đi lên được */
     for (r = 0; r < ARENA_ROWS; r++) {
         for (c = 0; c < ARENA_COLS; c++) {
             if (map_is_lava_tile(&m_file, c, r)) {
@@ -388,13 +406,13 @@ static void test_map_mode(void) {
     }
     CHECK(found_lava > 0);
 
-    /* Double damage scaling */
+    /* Nhân đôi sát thương */
     CHECK(mode_scale_damage(SWORD_DAMAGE, MODE_STANDARD) == 4);
     CHECK(mode_scale_damage(SWORD_DAMAGE, MODE_DOUBLE_DAMAGE) == 8);
     CHECK(mode_scale_damage(FIREBALL_DAMAGE, MODE_DOUBLE_DAMAGE) == 12);
     CHECK(mode_scale_damage(PLASMA_DAMAGE, MODE_DOUBLE_DAMAGE) == 24);
 
-    /* Lava burn DoT: -2 HP every 30 ticks */
+    /* Bỏng dung nham theo thời gian: -2 HP mỗi 30 tick */
     burn.ticks_on_lava = 0;
     for (tick = 1; tick <= 29; tick++) {
         dmg = mode_tick_lava(&m_file, lava_col * TILE_SIZE, lava_row * TILE_SIZE, &hp, &flags, &burn);
@@ -412,19 +430,19 @@ static void test_map_mode(void) {
     CHECK(dmg == LAVA_BURN_DAMAGE);
     CHECK(hp == FIGHTER_MAX_HP - 2 * LAVA_BURN_DAMAGE);
 
-    /* Leave lava clears FSTATE_BURNING & resets counter */
+    /* Rời dung nham thì xoá FSTATE_BURNING và đặt lại bộ đếm */
     dmg = mode_tick_lava(&m_file, P1_SPAWN_COL * TILE_SIZE, P1_SPAWN_ROW * TILE_SIZE, &hp, &flags, &burn);
     CHECK(dmg == 0);
     CHECK((flags & FSTATE_BURNING) == 0);
     CHECK(burn.ticks_on_lava == 0);
 
-    /* Clamp HP at 0 */
+    /* HP không xuống dưới 0 */
     hp = 1;
     burn.ticks_on_lava = LAVA_BURN_INTERVAL - 1;
     dmg = mode_tick_lava(&m_file, lava_col * TILE_SIZE, lava_row * TILE_SIZE, &hp, &flags, &burn);
     CHECK(dmg == 1 && hp == 0);
 
-    /* Sudden Death 99s */
+    /* Sudden Death 99 giây */
     CHECK(mode_remaining_sec(0, MODE_STANDARD) == 0);
     CHECK(mode_remaining_sec(0, MODE_SUDDEN_DEATH) == SUDDEN_DEATH_SEC);
     CHECK(mode_remaining_sec(TICK_RATE_HZ * 10u, MODE_SUDDEN_DEATH) == SUDDEN_DEATH_SEC - 10u);
@@ -453,7 +471,7 @@ static void test_elo(void) {
     int n1, n2, d1, d2;
     tcp_elo_update_t net_upd;
 
-    /* Equal rating 1000 vs 1000 */
+    /* Ngang điểm 1000 với 1000 */
     elo_calculate(1000, 1000, 1.0, &n1, &n2, &d1, &d2);
     CHECK(n1 == 1016 && n2 == 984 && d1 == 16 && d2 == -16);
 
@@ -463,11 +481,11 @@ static void test_elo(void) {
     elo_calculate(1000, 1000, 0.0, &n1, &n2, &d1, &d2);
     CHECK(n1 == 984 && n2 == 1016 && d1 == -16 && d2 == 16);
 
-    /* Upset: 1000 beats 1400 -> +29 / -29 */
+    /* Cửa dưới thắng: 1000 hạ 1400 -> +29 / -29 */
     elo_calculate(1000, 1400, 1.0, &n1, &n2, &d1, &d2);
     CHECK(d1 == 29 && d2 == -29 && n1 == 1029 && n2 == 1371);
 
-    /* Floor 0 */
+    /* Sàn điểm là 0 */
     elo_calculate(5, 1000, 0.0, &n1, &n2, &d1, &d2);
     CHECK(n1 >= 0 && n1 <= 5);
     elo_calculate(5, 5, 0.0, &n1, &n2, &d1, &d2);
@@ -475,7 +493,7 @@ static void test_elo(void) {
 
     CHECK(sizeof(tcp_chat_msg_t) == 290u);
 
-    /* Pack big-endian */
+    /* Đóng gói big-endian */
     elo_pack_update(1000, 984, -16, &net_upd);
     CHECK((int32_t)ntohl((uint32_t)net_upd.old_elo) == 1000);
     CHECK((int32_t)ntohl((uint32_t)net_upd.new_elo) == 984);
@@ -530,7 +548,7 @@ static void test_elo(void) {
         CHECK(strcmp(lb[1].username, "bob") == 0);
         CHECK(ntohl(lb[1].losses) == 1);
 
-        /* Hoa: winner_id = NULL; nguoi choi khong ton tai: loi, khong ghi gi */
+        /* Hoà: winner_id = NULL; người chơi không tồn tại: lỗi, không ghi gì */
         rec.winner_id = 0;
         CHECK(elo_db_record_match(db, &rec, &u1, &u2) == 0);
         CHECK(u1.delta < 0 && u2.delta > 0);
@@ -565,6 +583,7 @@ static void send_udp(battle_manager_t *bm, uint16_t port, uint8_t op, uint32_t t
     battle_handle_udp(bm, -1, &src, &hdr, payload, len, now_ms);
 }
 
+/* Bơm gói UDP giả vào battle_handle_udp rồi tua từng tick bằng tay */
 static void test_game_session(void) {
     static battle_manager_t bm;
     battle_session_t *b;
@@ -587,13 +606,13 @@ static void test_game_session(void) {
     CHECK(battle_find_by_token(&bm, 222, &slot) == b && slot == &b->players[1]);
     CHECK(battle_find_by_token(&bm, 333, &slot) == NULL && slot == NULL);
 
-    /* P2 tu khai slot 0 van chi duoc gan vao slot cua chinh minh */
+    /* P2 tự khai slot 0 vẫn chỉ được gắn vào slot của chính mình */
     send_udp(&bm, 4000, OP_UDP_HANDSHAKE, 111, NULL, 0, 1000);
     send_udp(&bm, 5000, OP_UDP_HANDSHAKE, 222, &claim_p1, 1, 1000);
     CHECK(ntohs(b->players[0].udp_addr.sin_port) == 4000);
     CHECK(ntohs(b->players[1].udp_addr.sin_port) == 5000);
 
-    /* Chi P1 con gui goi -> P2 thua do mat ket noi */
+    /* Chỉ P1 còn gửi gói -> P2 thua do mất kết nối */
     send_udp(&bm, 4000, OP_UDP_HEARTBEAT, 111, NULL, 0, 3500);
     battle_tick(b, 1000 + UDP_TIMEOUT_MS);
     CHECK(!b->finished);
@@ -601,14 +620,14 @@ static void test_game_session(void) {
     CHECK(b->finished && b->end_reason == END_REASON_DISCONNECT && b->winner_user_id == 1);
     battle_remove(b);
 
-    /* P2 chua tung handshake cung bi timeout */
+    /* P2 chưa từng handshake cũng bị timeout */
     b = battle_start(&bm, &room, 0, 1000);
     send_udp(&bm, 4000, OP_UDP_HANDSHAKE, 111, NULL, 0, 2000);
     battle_tick(b, 1001 + UDP_TIMEOUT_MS);
     CHECK(b->finished && b->end_reason == END_REASON_DISCONNECT && b->winner_user_id == 1);
     battle_remove(b);
 
-    /* Ca 2 khong handshake -> hoa, tran khong treo */
+    /* Cả 2 không handshake -> hoà, trận không treo */
     b = battle_start(&bm, &room, 0, 1000);
     battle_tick(b, 1001 + UDP_TIMEOUT_MS);
     CHECK(b->finished && b->winner_user_id == 0);

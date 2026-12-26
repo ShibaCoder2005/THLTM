@@ -1,3 +1,18 @@
+/*
+ * elo.c - Công thức Elo, ghi trận, bảng xếp hạng
+ *
+ * Ghi một trận (elo_db_record_match)
+ *
+ *    đọc Elo 2 người ─▶ tính Elo mới
+ *         │
+ *         ▼
+ *    ┌─ BEGIN IMMEDIATE ──────────────┐
+ *    │ UPDATE users (P1)              │   lỗi ở bất kỳ dòng nào
+ *    │ UPDATE users (P2)              │   ─▶ ROLLBACK, không ghi gì
+ *    │ INSERT INTO matches            │
+ *    └─ COMMIT ───────────────────────┘
+ */
+
 #include "elo.h"
 
 #include <arpa/inet.h>
@@ -7,10 +22,15 @@
 
 #include "utils.h"
 
+/* ══════════════════════════════════════════════════════════════════════════
+ *  [1] TOÁN ELO (không đụng CSDL, dễ unit test)
+ * ══════════════════════════════════════════════════════════════════════════ */
+
 double elo_expected_score(int rating_a, int rating_b) {
     return 1.0 / (1.0 + pow(10.0, (double)(rating_b - rating_a) / 400.0));
 }
 
+/* score1: 1 = P1 thắng, 0.5 = hoà, 0 = P1 thua. Điểm không xuống dưới 0. */
 void elo_calculate(int r1, int r2, double score1,
                    int *out_new_r1, int *out_new_r2,
                    int *out_delta1, int *out_delta2) {
@@ -30,6 +50,10 @@ void elo_pack_update(int32_t old_elo, int32_t new_elo, int32_t delta,
     out_net->new_elo = (int32_t)htonl((uint32_t)new_elo);
     out_net->delta   = (int32_t)htonl((uint32_t)delta);
 }
+
+/* ══════════════════════════════════════════════════════════════════════════
+ *  [2] CSDL
+ * ══════════════════════════════════════════════════════════════════════════ */
 
 static int query_user_elo(sqlite3 *db, uint32_t user_id, int *out_elo) {
     sqlite3_stmt *stmt = NULL;
@@ -59,7 +83,7 @@ int elo_db_record_match(sqlite3 *db, const elo_match_record_t *rec,
     }
     elo_calculate(r1, r2, p1_win ? 1.0 : (p2_win ? 0.0 : 0.5), &new1, &new2, &d1, &d2);
 
-    /* Toan bo tham so la so nguyen nen ghep chuoi SQL truc tiep; NULLIF: hoa -> winner_id NULL */
+    /* Toàn bộ tham số là số nguyên nên ghép chuỗi SQL trực tiếp; NULLIF: hoà -> winner_id NULL */
     snprintf(sql, sizeof(sql),
              "BEGIN IMMEDIATE;"
              "UPDATE users SET elo_rating = %d, wins = wins + %d, losses = losses + %d WHERE id = %u;"
@@ -87,6 +111,7 @@ int elo_db_record_match(sqlite3 *db, const elo_match_record_t *rec,
     return 0;
 }
 
+/* Top N theo Elo, bằng điểm thì xét số trận thắng. Kết quả đã ở big-endian. */
 int elo_db_get_leaderboard(sqlite3 *db, tcp_leaderboard_entry_t *out_net,
                            size_t max_items, size_t *out_count) {
     sqlite3_stmt *stmt = NULL;

@@ -1,5 +1,9 @@
 package entity;
 
+/**
+ * Đổi toạ độ bản đồ ─▶ toạ độ màn hình.
+ * <pre>   screen = world - camera   (bản đồ vừa 1 màn hình nên camera = 0)</pre>
+ */
 class EntityTransformComponent {
 
     int getScreenX(Entity entity) {

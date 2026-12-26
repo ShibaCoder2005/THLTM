@@ -15,7 +15,14 @@ import net.PacketModels.LeaderboardEntry;
 import net.Protocol;
 
 /**
- * LeaderboardDialog - Hien thi Top 10 cao thu kem Rank Tier (Bronze..Master).
+ * Hộp thoại Top 10.
+ * <pre>
+ * ┌──────┬─────┬──────┬──────┬───────┬──────┐
+ * │ Hạng │ Tên │ Rank │ Elo  │ Thắng │ Thua │
+ * ├──────┼─────┼──────┼──────┼───────┼──────┤
+ * │ #1   │ ... │ Gold │ 1124 │ 8     │ 2    │
+ * └──────┴─────┴──────┴──────┴───────┴──────┘
+ * </pre>
  */
 public class LeaderboardDialog extends JDialog {
     public LeaderboardDialog(Frame owner, List<LeaderboardEntry> entries) {
