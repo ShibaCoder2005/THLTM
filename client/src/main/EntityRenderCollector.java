@@ -36,8 +36,8 @@ public class EntityRenderCollector {
     private void addMapEntities(List<RenderableEntity> renderList, Entity[][] entities, int currentMap) {
         for (int i = 0; i < entities[currentMap].length; i++) {
             Entity entity = entities[currentMap][i];
-            if (entity instanceof RenderableEntity renderableEntity) {
-                renderList.add(renderableEntity);
+            if (entity != null) {
+                renderList.add(entity);
             }
         }
     }

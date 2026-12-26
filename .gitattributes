@@ -1,0 +1,7 @@
+# Giữ đúng kiểu xuống dòng dù clone bằng Git trên Windows:
+# file chạy trong WSL cần LF, file .bat cần CRLF.
+* text=auto eol=lf
+*.bat text eol=crlf
+*.png binary
+*.wav binary
+*.ttf binary
