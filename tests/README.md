@@ -6,6 +6,7 @@ Thư mục chứa các kịch bản kiểm thử cho **BKPvP Arena (THLTM - Nhó
 2. **`test_ping_jitter.py` (đã triển khai — STT 15):** gửi liên tục `OP_UDP_PING (0x46)` và đo phân vị độ trễ RTT (**Min / Avg / P50 / P95 / P99 / Max / Jitter / Loss%**) theo đúng `protocol.h`.
 3. **Kiểm tra AddressSanitizer (STT 16):** biên dịch với `-fsanitize=address,undefined` và `ASAN_OPTIONS=detect_leaks=1:halt_on_error=1` để xác nhận **0 memory leak / 0 undefined behavior**.
 4. **`test_stress_rooms.sh` (dự kiến — sau khi tích hợp `main.c`):** mở đồng thời nhiều kết nối TCP/UDP tạo đủ 20 phòng và từ chối phòng thứ 21.
+5. **`demo_packets.py` (đã triển khai):** đóng vai client, in từng gói tin thô để chứng minh 15 tính năng (mọi mục trừ giao diện) với server đang chạy. Cách dùng: [docs/demo](../docs/demo/README.md).
 
 ## Lệnh chạy nhanh (trên Linux / WSL)
 
