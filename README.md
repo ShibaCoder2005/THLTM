@@ -14,6 +14,7 @@ THLTM/
 ├── server/        # Server C Linux (TCP 5500 + UDP 5501, epoll, SQLite)
 │   ├── include/
 │   ├── src/
+│   ├── run.sh     # build + chạy trong WSL
 │   ├── data/      # CSDL SQLite bkpvp.db (server tự tạo bảng khi khởi động)
 │   └── Makefile
 ├── client/        # Client Java Swing (kế thừa BKPvP Arena)
@@ -26,15 +27,47 @@ THLTM/
 └── tests/         # Kế hoạch & script kiểm thử (unit, stress, RTT P95/P99, ASAN)
 ```
 
-## Chạy bản game offline gốc (`client/`)
-- **Linux / macOS / WSL:**
+## Chạy trên Windows (WSL)
+
+```text
+  ┌──────────── Windows ────────────┐            ┌──────── WSL (Ubuntu) ────────┐
+  │ Client Java                     │ TCP 5500   │ Server C                     │
+  │ client\build.bat, run.bat       │ ─────────▶ │ server/run.sh                │
+  │ (hoặc chạy client trong WSL)    │ UDP 5501   │ (epoll chỉ có trên Linux)    │
+  └─────────────────────────────────┘            └──────────────────────────────┘
+```
+
+**1. Server (trong WSL)**
+```bash
+sudo apt update && sudo apt install -y build-essential libsqlite3-dev
+cd server && ./run.sh
+```
+Script in ra dòng `Trong client, nhập Server IP: ...`.
+
+**2. Client (chọn một cách), cần JDK 17 trở lên**
+
+- Trên Windows (có âm thanh), trong `cmd`:
+  ```cmd
+  cd client
+  build.bat
+  run.bat
+  ```
+- Trong WSL (cần WSLg, thường không có tiếng):
   ```bash
+  sudo apt install -y openjdk-17-jdk
   cd client && ./build.sh && ./run.sh
   ```
-- **Windows:**
-  ```cmd
-  cd client && build.bat && run.bat
-  ```
+
+Ở màn đăng nhập, nhập **Server IP** mà `server/run.sh` đã in ra.
+
+**Khi gặp lỗi**
+
+| Hiện tượng | Cách xử lý |
+|---|---|
+| Đăng nhập được nhưng vào trận thì mất kết nối sau vài giây | UDP không đến server: dùng đúng IP do `run.sh` in ra, không dùng `127.0.0.1` |
+| `bash\r: No such file or directory` | Bản clone cũ còn xuống dòng kiểu Windows: clone lại |
+| Server báo lỗi CSDL khi mã nguồn nằm ở `/mnt/c`, `/mnt/d` | Chạy `./run.sh --db ~/bkpvp.db` |
+| Chơi giữa 2 máy qua mạng LAN | Bật [mirrored networking](https://learn.microsoft.com/windows/wsl/networking) và mở cổng 5500/TCP, 5501/UDP trong tường lửa |
 
 ## Tài liệu chính
 - [Đặc tả giao thức byte-level](protocol/protocol_spec.md) · [protocol/protocol.h](protocol/protocol.h)

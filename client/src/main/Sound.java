@@ -20,6 +20,8 @@ import javax.sound.sampled.FloatControl;
  * │ 12     │ gameover.wav    │ kết thúc trận          │
  * └────────┴─────────────────┴────────────────────────┘
  * </pre>
+ * Máy không có thiết bị âm thanh (hay gặp trong WSL) thì clip và fc là null:
+ * các hàm dưới đây bỏ qua, game chạy tiếp không tiếng.
  */
 public class Sound {
     Clip clip;
@@ -52,15 +54,15 @@ public class Sound {
     }
 
     public void play() {
-        clip.start();
+        if (clip != null) clip.start();
     }
 
     public void loop() {
-        clip.loop(Clip.LOOP_CONTINUOUSLY);
+        if (clip != null) clip.loop(Clip.LOOP_CONTINUOUSLY);
     }
 
     public void stop() {
-        clip.stop();
+        if (clip != null) clip.stop();
     }
 
     public void checkVolume() {
@@ -85,6 +87,6 @@ public class Sound {
                 break;
         }
 
-        fc.setValue(volume);
+        if (fc != null) fc.setValue(volume);
     }
 }
