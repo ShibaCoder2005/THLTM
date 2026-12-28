@@ -15,6 +15,18 @@ import entity.Fighter;
  *    checkFighter: dịch solidArea về phía trước rồi xét giao với đối thủ
  *    checkEntity : như trên, với mọi viên đạn (không lọc chủ của đạn)
  * </pre>
+ * <pre>
+ *  Mục lục hàm   (+ file khác gọi được, - chỉ dùng trong file này)
+ *
+ *    + CollisionChecker      gắn với GamePanel
+ *    + checkTile             bước tới có đụng tường hoặc mép bản đồ không
+ *    - outOfMap              ô có nằm ngoài bản đồ không
+ *    - projectSolidArea      đổi vùng va chạm sang toạ độ bản đồ
+ *    - resetSolidArea        trả vùng va chạm về giá trị gốc
+ *    - applyDirectionOffset  dịch vùng va chạm tới trước một bước
+ *    + checkFighter          có chạm đấu sĩ kia không
+ *    + checkEntity           chạm viên đạn nào, trả chỉ số (999 = không có)
+ * </pre>
  */
 public class CollisionChecker {
     GamePanel gp;

@@ -89,20 +89,20 @@ Vào *Statistics → I/O Graphs* để thấy đường phẳng ở mức ổn �
 
 | Chức năng | Vị trí |
 |---|---|
-| Client gửi INPUT mỗi tick | [`UdpClient.java:107`](../../client/src/net/UdpClient.java#L107) `tickSend()` |
-| Client nhận SNAPSHOT | [`UdpClient.java:153`](../../client/src/net/UdpClient.java#L153) `recvLoop()` |
-| Áp trạng thái mạng, nội suy | [`Fighter.java:113`](../../client/src/entity/Fighter.java#L113) `applyNetState()`, [`Fighter.java:142`](../../client/src/entity/Fighter.java#L142) `interpolateStep()` |
-| Lọc gói UDP | [`main.c:583`](../../server/src/main.c#L583) `drain_udp()` |
-| Xử lý HANDSHAKE, INPUT, EMOTE | [`game_session.c:219`](../../server/src/game_session.c#L219) `battle_handle_udp()` |
-| So sánh seq quay vòng | [`utils.c:38`](../../server/src/utils.c#L38) `util_seq_is_newer()` |
-| Sticky input | [`utils.c:52`](../../server/src/utils.c#L52) `util_sticky_push()`, [`utils.c:65`](../../server/src/utils.c#L65) `util_sticky_sample()` |
-| Một tick của trận | [`game_session.c:506`](../../server/src/game_session.c#L506) `battle_tick()` |
-| Đóng gói 64 byte | [`game_session.c:600`](../../server/src/game_session.c#L600) `battle_pack_snapshot()` |
-| Gửi snapshot cho hai người | [`main.c:627`](../../server/src/main.c#L627) `tick_all_battles()` |
+| Client gửi INPUT mỗi tick | [`UdpClient.java:122`](../../client/src/net/UdpClient.java#L122) `tickSend()` |
+| Client nhận SNAPSHOT | [`UdpClient.java:168`](../../client/src/net/UdpClient.java#L168) `recvLoop()` |
+| Áp trạng thái mạng, nội suy | [`Fighter.java:144`](../../client/src/entity/Fighter.java#L144) `applyNetState()`, [`Fighter.java:173`](../../client/src/entity/Fighter.java#L173) `interpolateStep()` |
+| Lọc gói UDP | [`main.c:615`](../../server/src/main.c#L615) `drain_udp()` |
+| Xử lý HANDSHAKE, INPUT, EMOTE | [`game_session.c:249`](../../server/src/game_session.c#L249) `battle_handle_udp()` |
+| So sánh seq quay vòng | [`utils.c:47`](../../server/src/utils.c#L47) `util_seq_is_newer()` |
+| Sticky input | [`utils.c:61`](../../server/src/utils.c#L61) `util_sticky_push()`, [`utils.c:74`](../../server/src/utils.c#L74) `util_sticky_sample()` |
+| Một tick của trận | [`game_session.c:536`](../../server/src/game_session.c#L536) `battle_tick()` |
+| Đóng gói 64 byte | [`game_session.c:630`](../../server/src/game_session.c#L630) `battle_pack_snapshot()` |
+| Gửi snapshot cho hai người | [`main.c:659`](../../server/src/main.c#L659) `tick_all_battles()` |
 
 Server nhận phím bấm:
 
-[`game_session.c:255`](../../server/src/game_session.c#L255-L269)
+[`game_session.c:285`](../../server/src/game_session.c#L285-L299)
 
 ```c
 if (hdr_host->opcode == OP_UDP_INPUT && payload_len == sizeof(player_input_pkt_t)) {
@@ -124,7 +124,7 @@ if (hdr_host->opcode == OP_UDP_INPUT && payload_len == sizeof(player_input_pkt_t
 
 Server phát trạng thái:
 
-[`main.c:627`](../../server/src/main.c#L627-L655)
+[`main.c:659`](../../server/src/main.c#L659-L687)
 
 ```c
 static void tick_all_battles(server_ctx_t *ctx, uint64_t now_ms) {

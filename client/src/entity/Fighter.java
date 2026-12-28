@@ -27,6 +27,37 @@ import object.OBJ_Sword_Normal;
  *    1 ─── 5      6 ─────────────── 25      26
  *    [ vung ]     [ có thể trúng     ]      [ xong ]
  * </pre>
+ * <pre>
+ *  Mục lục hàm   (+ file khác gọi được, - chỉ dùng trong file này)
+ *
+ *    [1] Khởi tạo
+ *      + Fighter              tạo đấu sĩ với tên, ảnh, ô xuất phát
+ *      + setDefaultValues     đặt lại máu, vị trí, trang bị đầu trận
+ *
+ *    [2] Online
+ *      + applyNetState        nhận trạng thái từ snapshot
+ *      + interpolateStep      trượt mượt tới vị trí server báo
+ *
+ *    [3] Offline
+ *      + update               một khung: đỡ, đi, chém, bắn
+ *      - block                vào thế đỡ
+ *      - move                 di chuyển và xét va chạm
+ *      - tryAttack            bắt đầu nhát chém nếu có bấm phím
+ *      - tryCastSkills        bắn kỹ năng nếu đã hồi chiêu
+ *      - spawnSkill           đưa viên đạn vào sân
+ *      - attacking            chạy tiến trình nhát chém đang diễn ra
+ *      - resolveSlashHit      xét nhát chém trúng đối thủ hoặc đạn
+ *      + damageOpponent       trừ máu đối thủ, xét đỡ đòn
+ *      + die                  hết máu, báo GamePanel kết thúc trận
+ *
+ *    [4] Vẽ
+ *      + getFighterImage      nạp ảnh đi bộ 4 hướng
+ *      + loadSlashEffects     nạp ảnh vệt chém
+ *      + draw                 vẽ nhân vật, vệt chém, tên, emote
+ *      - drawEmoteBox         vẽ bong bóng biểu cảm
+ *      - slashForDirection    chọn ảnh vệt chém theo hướng
+ *      - slashScreenPosition  vị trí vẽ vệt chém
+ * </pre>
  */
 public class Fighter extends Entity {
     public static final int MOVE_SPEED = 5;

@@ -6,6 +6,26 @@
  *
  *    LOGIN_REQ ─▶ phiên đang UNAUTH? ─▶ DB đúng mật khẩu? ─▶ chưa online? ─▶ IN_LOBBY
  *                   └ BAD_STATE            └ AUTH / INVALID     └ ALREADY_ON
+ *
+ * Mục lục hàm   (+ file khác gọi được, - chỉ dùng trong file này)
+ *
+ *   Bảng phiên
+ *     + sess_mgr_init         xoá trắng bảng 64 phiên khi khởi động
+ *     + sess_mgr_free_all     đóng mọi phiên khi tắt server
+ *     + sess_add              cấp ô phiên cho kết nối mới; đầy thì trả NULL
+ *     + sess_remove           đóng fd và trả lại ô phiên
+ *     + sess_find_by_fd       tìm phiên theo socket vừa có sự kiện
+ *     + sess_find_by_user     tìm phiên theo user_id (gửi tin, chặn đăng nhập đúp)
+ *
+ *   Tài khoản
+ *     - unpack_auth_req       tách username và hash mật khẩu từ gói tin
+ *     + auth_handle_register  xử lý đăng ký, trả mã STATUS_*
+ *     + auth_handle_login     xử lý đăng nhập, chuyển phiên sang IN_LOBBY
+ *     + auth_handle_logout    đưa phiên về UNAUTH, vẫn giữ kết nối TCP
+ *
+ *   Lịch sử chat sảnh
+ *     + lobby_chat_push       lưu một tin vào vòng đệm 30 tin
+ *     + lobby_chat_replay     phát lại các tin cũ cho người vừa vào sảnh
  */
 
 #include "auth.h"

@@ -29,6 +29,24 @@
  * └───────┴──────────────┴───────────────────────────────┘
  *
  * CHECK(điều_kiện): sai là in file:dòng rồi dừng ngay.
+ *
+ * Mục lục hàm   (+ file khác gọi được, - chỉ dùng trong file này)
+ *
+ *   Các suite
+ *     - test_utils         suite 1: đồng hồ, seq, chuỗi, sticky input
+ *     - test_net_tcp       suite 2: cắt, dính frame, bộ đệm đầy
+ *     - test_room          suite 3: vòng đời phòng
+ *     - test_map_mode      suite 4: bản đồ, dung nham, chế độ chơi
+ *     - test_elo           suite 5: công thức Elo và SQLite
+ *     - test_game_session  suite 6: token theo người chơi, mất kết nối
+ *       main               chạy lần lượt 6 suite
+ *
+ *   Hàm phụ
+ *     - make_player        tạo người chơi mẫu
+ *     - make_room_req      tạo gói yêu cầu tạo phòng mẫu
+ *     - read_map_file      đọc file bản đồ của client để đối chiếu
+ *     - check_one          callback SQLite: kết quả phải bằng 1
+ *     - send_udp           bơm một gói UDP giả vào battle_handle_udp
  */
 
 #include <arpa/inet.h>

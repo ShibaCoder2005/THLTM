@@ -23,6 +23,11 @@ import net.Protocol;
  * │ #1   │ ... │ Gold │ 1124 │ 8     │ 2    │
  * └──────┴─────┴──────┴──────┴───────┴──────┘
  * </pre>
+ * <pre>
+ *  Mục lục hàm
+ *
+ *    LeaderboardDialog  dựng hộp thoại và bảng Top 10
+ * </pre>
  */
 public class LeaderboardDialog extends JDialog {
     public LeaderboardDialog(Frame owner, List<LeaderboardEntry> entries) {

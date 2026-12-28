@@ -6,6 +6,11 @@ import main.input.InputState;
 
 /**
  * Menu chính: W/S chọn BẮT ĐẦU / THOÁT, J hoặc Enter xác nhận.
+ * <pre>
+ *  Mục lục hàm
+ *
+ *    onKeyPressed  chọn và xác nhận mục ở menu chính
+ * </pre>
  */
 public class TitleInputState implements InputState {
 

@@ -42,6 +42,49 @@ import tile.TileManager;
  *                   ▼
  *               gameOver(6) ──▶ đấu lại / về menu / (online) về Lobby
  * </pre>
+ * <pre>
+ *  Mục lục hàm   (+ file khác gọi được, - chỉ dùng trong file này)
+ *
+ *    Khởi tạo
+ *      + GamePanel             dựng màn đấu và hai đấu sĩ
+ *      + getOpponent           đối thủ của một đấu sĩ
+ *      + setupGame             tạo ảnh đệm, vào menu chính
+ *
+ *    [1] Trận online
+ *      + startOnlineMatch      vào trận khi nhận GAME_START
+ *      + onNetworkSnapshot     giữ snapshot mới nhất
+ *      + onOnlineGameOver      hiện người thắng và lý do
+ *      + onOnlineEloUpdate     tạo dòng chữ Elo cũ và mới
+ *      + onlineLatch           báo phím chém, kỹ năng vừa bấm
+ *      + onlineSendEmote       gửi biểu cảm
+ *      + onlineSurrender       gửi đầu hàng (ESC)
+ *      + onlineRequestRematch  chọn Ready để đấu lại
+ *      + onlineBackToLobby     chọn Back để về sảnh
+ *
+ *    [2] Trận offline
+ *      + retry                 đặt lại trận
+ *      + restart               giống retry, gọi từ menu
+ *      + onFighterDown         có người hết máu, kết thúc trận
+ *      - clearProjectiles      xoá hết đạn
+ *      + setFullScreen         chuyển sang toàn màn hình
+ *
+ *    [3] Vòng lặp game
+ *      + startGameThread       tạo luồng game (chỉ một lần)
+ *      + run                   vòng lặp 60 khung/giây
+ *      + update                một khung: gửi phím và áp snapshot, hoặc tự mô phỏng
+ *      - syncNetProjectiles    dựng đạn để vẽ theo snapshot
+ *      + drawToTempScreen      vẽ cả khung hình vào ảnh đệm
+ *      + paintComponent        chép ảnh đệm ra màn hình
+ *
+ *    Âm thanh
+ *      + playMusic             phát nhạc nền lặp lại
+ *      + stopMusic             dừng nhạc
+ *      + playSE                phát một hiệu ứng
+ *
+ *    interface OnlineArenaCallbacks (Main cài đặt)
+ *      + onBackToLobby         người chơi chọn Back
+ *      + onRematchReady        người chơi chọn Ready
+ * </pre>
  */
 public class GamePanel extends JPanel implements Runnable {
     public interface OnlineArenaCallbacks {

@@ -93,14 +93,14 @@ sqlite3 -header -column /tmp/demo.db \
 
 | Chức năng | Vị trí |
 |---|---|
-| Phím ESC gửi đầu hàng | [`GamePanel.java:204`](../../client/src/main/GamePanel.java#L204) `onlineSurrender()` |
-| Xử thua một người | [`game_session.c:568`](../../server/src/game_session.c#L568) `battle_forfeit_user()` |
-| Phát hiện im lặng 3 giây | [`game_session.c:506`](../../server/src/game_session.c#L506) `battle_tick()` |
-| TCP đứt | [`main.c:249`](../../server/src/main.c#L249) `disconnect_client()` |
-| Tự rời phòng khi đang đấu | [`main.c:223`](../../server/src/main.c#L223) `handle_user_leave_room()` |
-| Đường kết thúc chung | [`main.c:147`](../../server/src/main.c#L147) `finish_battle()` |
+| Phím ESC gửi đầu hàng | [`GamePanel.java:247`](../../client/src/main/GamePanel.java#L247) `onlineSurrender()` |
+| Xử thua một người | [`game_session.c:598`](../../server/src/game_session.c#L598) `battle_forfeit_user()` |
+| Phát hiện im lặng 3 giây | [`game_session.c:536`](../../server/src/game_session.c#L536) `battle_tick()` |
+| TCP đứt | [`main.c:281`](../../server/src/main.c#L281) `disconnect_client()` |
+| Tự rời phòng khi đang đấu | [`main.c:255`](../../server/src/main.c#L255) `handle_user_leave_room()` |
+| Đường kết thúc chung | [`main.c:179`](../../server/src/main.c#L179) `finish_battle()` |
 
-[`main.c:249`](../../server/src/main.c#L249-L266)
+[`main.c:281`](../../server/src/main.c#L281-L298)
 
 ```c
 static void disconnect_client(server_ctx_t *ctx, client_session_t *s) {
@@ -123,7 +123,7 @@ static void disconnect_client(server_ctx_t *ctx, client_session_t *s) {
 }
 ```
 
-[`game_session.c:516`](../../server/src/game_session.c#L516-L523)
+[`game_session.c:546`](../../server/src/game_session.c#L546-L553)
 
 ```c
 /* [1] mất mạng: kể cả người chưa từng handshake. Cả hai mất thì hoà. */

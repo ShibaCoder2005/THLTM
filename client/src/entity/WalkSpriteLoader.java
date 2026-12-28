@@ -5,6 +5,14 @@ import java.awt.image.BufferedImage;
 /**
  * Nạp ảnh đi bộ: {basePath}{Hướng}{1,2,3}.png
  * <pre>   thiếu khung 3 ─▶ dùng khung 2 ─▶ thiếu nữa ─▶ dùng khung 1</pre>
+ * <pre>
+ *  Mục lục hàm   (+ file khác gọi được, - chỉ dùng trong file này)
+ *
+ *    - WalkSpriteLoader    chặn tạo đối tượng (lớp chỉ có hàm static)
+ *    + loadFourDirections  nạp ảnh cả 4 hướng (2 bản: ảnh vuông hoặc tự chọn rộng, cao)
+ *    - loadDirection       nạp 3 khung của một hướng, bù khung thiếu
+ *    - setDirection        gán 3 khung vào đúng hướng
+ * </pre>
  */
 public final class WalkSpriteLoader {
 

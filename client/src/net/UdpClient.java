@@ -26,6 +26,21 @@ import net.PacketModels.WorldSnapshot;
  *
  *  Client KHÔNG gửi HEARTBEAT: INPUT 60Hz đã đủ để server biết còn kết nối.
  * </pre>
+ * <pre>
+ *  Mục lục hàm   (+ file khác gọi được, - chỉ dùng trong file này)
+ *
+ *    + UdpClient              mở socket UDP, tạo luồng đọc
+ *    + getPingMs              độ trễ gần nhất
+ *    + isHandshakeAcked       server đã nhận handshake chưa (hiện chưa nơi nào gọi)
+ *    + latchActionButtons     giữ phím chém, kỹ năng trong 3 gói
+ *    + queueEmote             gửi biểu cảm, kèm lại trong INPUT kế tiếp
+ *    + sendHandshakeIfNeeded  gửi HANDSHAKE nếu chưa được xác nhận
+ *    + tickSend               gửi INPUT mỗi tick, PING mỗi giây
+ *    - nextSeq                số thứ tự gói kế tiếp
+ *    - sendRaw                gửi mảng byte ra socket
+ *    - recvLoop               vòng nhận: ACK, PONG, SNAPSHOT
+ *    + close                  dừng luồng đọc và đóng socket
+ * </pre>
  */
 public class UdpClient {
     private final DatagramSocket socket;

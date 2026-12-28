@@ -29,6 +29,42 @@ import net.PacketModels.WorldSnapshot;
  *  Thứ tự đọc/ghi từng trường phải y hệt struct trong protocol/protocol.h.
  *  ByteBuffer đọc tuần tự: đổi chỗ 2 dòng get() là sai cả gói.
  * </pre>
+ * <pre>
+ *  Mục lục hàm   (+ file khác gọi được, - chỉ dùng trong file này)
+ *      - PacketCodec          chặn tạo đối tượng (lớp chỉ có hàm static)
+ *
+ *    [1] Băm mật khẩu và chuỗi cố định
+ *      + sha256Hex            băm mật khẩu thành 64 ký tự hex
+ *      + padString            chuỗi sang mảng byte cố định
+ *      + readCString          mảng byte cố định sang chuỗi
+ *      - wrapBe               bọc mảng byte để đọc theo big-endian
+ *
+ *    [2] TCP: encode = gửi, decode = nhận
+ *      + encodeTcpHeader      header 8 byte
+ *      + encodeAuthReq        đăng ký, đăng nhập
+ *      + decodeLoginResp      hồ sơ người chơi
+ *      + encodeRoomCreateReq  yêu cầu tạo phòng
+ *      + encodeRoomId         mã phòng
+ *      + decodeRoomId         mã phòng (hiện chưa nơi nào gọi)
+ *      + encodeReadyReq       cờ Ready
+ *      + decodeRoomList       danh sách phòng
+ *      + decodeRoomUpdate     trạng thái phòng
+ *      + decodeGameStart      token, cổng UDP, vị trí P1/P2
+ *      + decodeGameOver       kết quả trận
+ *      + decodeEloUpdate      Elo cũ, mới, chênh lệch
+ *      + decodeLeaderboard    bảng xếp hạng
+ *      + encodeChatMsg        tin chat 290 byte
+ *      + decodeChatMsg        tin chat
+ *
+ *    [3] UDP
+ *      + encodeUdpHandshake   gói HANDSHAKE
+ *      + encodeUdpInput       gói phím bấm
+ *      + encodeUdpHeartbeat   gói HEARTBEAT (hiện chưa nơi nào gọi)
+ *      + encodeUdpEmote       gói biểu cảm
+ *      + encodeUdpPing        gói đo độ trễ
+ *      - decodeFighter        12 byte của một đấu sĩ
+ *      + decodeWorldSnapshot  snapshot 64 byte
+ * </pre>
  */
 public final class PacketCodec {
     private PacketCodec() {

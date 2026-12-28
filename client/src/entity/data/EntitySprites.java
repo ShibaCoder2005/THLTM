@@ -4,6 +4,9 @@ import java.awt.image.BufferedImage;
 
 /**
  * Ảnh 4 hướng x 3 khung, cùng 4 ảnh vệt chém.
+ * <pre>
+ *  Không có hàm: chỉ chứa dữ liệu.
+ * </pre>
  */
 public class EntitySprites {
     public BufferedImage up1, up2, up3;

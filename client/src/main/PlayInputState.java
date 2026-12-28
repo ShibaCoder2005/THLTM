@@ -22,6 +22,11 @@ import net.Protocol;
  *
  *  Online: phím giữ ─▶ bit trong onlineButtons; chém/skill ─▶ latch 3 tick.
  * </pre>
+ * <pre>
+ *  Mục lục hàm
+ *
+ *    onKeyPressed  bật cờ phím khi đang đấu (online và offline)
+ * </pre>
  */
 public class PlayInputState implements InputState {
 

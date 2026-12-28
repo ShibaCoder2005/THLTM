@@ -13,6 +13,70 @@ tên ngẫu nhiên nên hãy dùng CSDL demo riêng, tránh lẫn vào bảng x�
      │    │                 │    │      └── 8 byte header ─────┘ └ payload
      │    └ opcode          │    └ độ dài payload
      └ hướng                └ mã trạng thái
+
+Mục lục hàm
+
+  In ấn
+    step              in tiêu đề một bước
+    note              in dòng giải thích
+    check             in [DAT] hoặc [SAI], sai thì dừng
+    show              in một gói tin dạng hex
+
+  class Peer: client TCP có in gói
+    __init__          kết nối server, đặt tên tài khoản
+    send_frame        in rồi gửi một frame
+    recv_frame        nhận một frame rồi in
+    recv_until        nhận đến khi gặp opcode cần tìm
+    ask               gửi yêu cầu rồi chờ trả lời
+    closed_by_server  server có đóng kết nối không
+
+  Tiện ích
+    login             đăng ký và đăng nhập nhanh, không in
+    room_req          gói tạo phòng
+    parse_chat        đọc gói chat
+    show_room         in trạng thái phòng
+    snap_of           đọc snapshot thành dict
+
+  class Player: kênh UDP của một người
+    __init__          đọc GAME_START, mở socket UDP
+    send              gửi một gói UDP
+    buttons           gửi INPUT
+    recv              nhận gói theo opcode
+
+  class Match: một trận hai người
+    __init__          tạo phòng, vào phòng, bắt đầu trận
+    ready             hai bên Ready và handshake
+    tick              một nhịp: nhận snapshot, gửi phím hai bên
+    run               chạy n nhịp
+    wait_start        chờ hết đếm ngược
+    until             chạy đến khi thoả điều kiện
+    over              đọc GAME_OVER
+    elo               đọc ELO_UPDATE
+
+  Kịch bản từng mục
+    m1                xử lý truyền dòng
+    m2                vào/ra socket
+    m3                đăng ký tài khoản
+    reg               (trong m3) thử một yêu cầu đăng ký
+    m4                đăng nhập, phiên
+    req               (trong m4) thử một yêu cầu
+    m5                tạo phòng
+    create            (trong m5) thử một yêu cầu tạo phòng
+    m6                hiển thị và tham gia phòng
+    m7                gameplay thời gian thực
+    m8                cơ chế game
+    hp                (trong m8) máu hiện tại của P2
+    cast              (trong m8) bắn một kỹ năng và kiểm tra sát thương
+    m9                màn chơi, chế độ chơi
+    m10               dừng trò chơi
+    case              (trong m10) thử một kiểu dừng trận
+    silence, act      (trong m10) giả lập mất mạng: ngừng gửi UDP
+    m11               lưu điểm, Elo
+    m12               bảng xếp hạng
+    m14               chat và biểu cảm
+    m15               đo độ trễ
+    m16               bắn dữ liệu rác
+    main              đọc tham số, chạy mục được chọn
 """
 import argparse
 import random

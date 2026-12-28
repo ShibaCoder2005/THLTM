@@ -23,8 +23,40 @@
  *    │   [C] đến hạn tick? ─▶ tick_all_battles (mô phỏng + gửi snapshot)
  *    └──────────┘
  *
- * Mục lục: [1] Trạng thái chung  [2] Gửi TCP  [3] Kết thúc trận  [4] Rời phòng
- *          [5] Chat  [6] Lệnh TCP  [7] Nhận mạng  [8] Nhịp 60Hz  [9] main
+ * Mục lục hàm   (+ file khác gọi được, - chỉ dùng trong file này)
+ *
+ *   [1] Trạng thái chung
+ *     - tick_deadline_us        tính mốc thời gian của tick thứ n
+ *     - on_signal               bắt SIGINT, SIGTERM để tắt server êm
+ *
+ *   [2] Gửi TCP
+ *     - sync_epoll_events       bật hoặc tắt EPOLLOUT theo việc wbuf còn dữ liệu không
+ *     - queue_to_session        xếp một frame gửi cho một phiên
+ *     - send_to_room            xếp cùng một frame cho mọi người trong phòng
+ *     - send_room_update        gửi trạng thái phòng mới nhất cho người trong phòng
+ *
+ *   [3] Kết thúc trận
+ *     - finish_battle           ghi kết quả, gửi GAME_OVER và Elo, trả phòng về trạng thái chờ
+ *
+ *   [4] Rời phòng, ngắt kết nối
+ *     - handle_user_leave_room  người chơi chủ động rời phòng
+ *     - disconnect_client       dọn dẹp khi TCP đứt
+ *
+ *   [5] Chat
+ *     - handle_chat_msg         chuyển tin chat tới phòng hoặc sảnh
+ *
+ *   [6] Lệnh TCP
+ *     - dispatch_tcp_frame      nhận một frame, gọi đúng xử lý theo opcode
+ *
+ *   [7] Nhận mạng
+ *     - accept_clients          nhận mọi kết nối TCP đang chờ
+ *     - drain_udp               đọc hết gói UDP đang chờ, trả PONG ngay
+ *
+ *   [8] Nhịp 60Hz
+ *     - tick_all_battles        chạy tick mọi trận rồi gửi snapshot
+ *
+ *   [9] Khởi động
+ *       main                    đọc tham số, mở socket, chạy vòng lặp epoll, dọn dẹp
  */
 
 #include <arpa/inet.h>

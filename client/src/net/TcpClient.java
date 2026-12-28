@@ -20,6 +20,17 @@ import net.PacketModels.TcpFrame;
  *          magic ─▶ opcode ─▶ status ─▶ seq ─▶ length ─▶ readFully(payload) ─▶ onFrame
  *          lỗi hoặc EOF ─▶ onDisconnect (đúng 1 lần) ─▶ đóng socket
  * </pre>
+ * <pre>
+ *  Mục lục hàm   (+ file khác gọi được, - chỉ dùng trong file này)
+ *
+ *    + TcpClient         kết nối server, tạo luồng đọc
+ *    - readLoop          vòng đọc: tách từng frame rồi chuyển đi
+ *    - notifyDisconnect  báo mất kết nối (chỉ một lần)
+ *    + sendFrame         gửi một frame
+ *    + close             chủ động đóng, không báo mất kết nối
+ *    - closeInternal     đóng socket
+ *    + isConnected       còn kết nối không
+ * </pre>
  */
 public class TcpClient {
     private final Socket socket;

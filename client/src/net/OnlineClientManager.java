@@ -28,6 +28,58 @@ import net.PacketModels.WorldSnapshot;
  *    "bkpvp-udp-reader"  ─▶ onSnapshot      (KHÔNG qua EDT: chỉ gán một biến volatile)
  *    game thread         ─▶ sendInputTick 60 lần/giây
  * </pre>
+ * <pre>
+ *  Mục lục hàm   (+ file khác gọi được, - chỉ dùng trong file này)
+ *
+ *    Kết nối và thông tin hiện tại
+ *      + OnlineClientManager  ghi nhớ nơi nhận sự kiện
+ *      + connect              mở kết nối TCP
+ *      + isConnected          TCP còn kết nối không
+ *      + getCurrentUser       người chơi đang đăng nhập
+ *      + getCurrentRoom       phòng đang ở
+ *      + getCurrentMatch      trận đang đấu (hiện chưa nơi nào gọi)
+ *      + getPingMs            độ trễ gần nhất
+ *
+ *    [1] Lệnh gửi lên server (TCP)
+ *      + register             đăng ký
+ *      + login                đăng nhập
+ *      + logout               đăng xuất
+ *      + requestRoomList      xin danh sách phòng
+ *      + createRoom           tạo phòng
+ *      + joinRoom             vào phòng
+ *      + leaveRoom            rời phòng
+ *      + setReady             bật hoặc tắt Ready
+ *      + surrender            đầu hàng
+ *      + requestLeaderboard   xin bảng xếp hạng
+ *      + sendChat             gửi tin chat
+ *
+ *    [2] Trong trận (UDP)
+ *      + sendInputTick        gửi phím mỗi tick
+ *      + latchAction          ghi nhớ cú bấm chém, kỹ năng
+ *      + sendEmote            gửi biểu cảm
+ *      + stopUdp              đóng kênh UDP khi hết trận
+ *      + disconnectQuietly    đóng cả TCP và UDP, không báo giao diện
+ *
+ *    [3] Nhận từ server
+ *      - sendSafe             gửi frame, có lỗi thì báo giao diện
+ *      - handleTcpFrame       nhận frame, gọi đúng sự kiện Listener
+ *      - startUdp             mở kênh UDP khi vào trận
+ *
+ *    interface Listener (Main cài đặt)
+ *      + onAuthStatus         kết quả đăng ký, đăng nhập
+ *      + onLoginSuccess       đăng nhập thành công
+ *      + onRoomList           có danh sách phòng
+ *      + onRoomEntered        đã vào phòng
+ *      + onRoomUpdate         trạng thái phòng thay đổi
+ *      + onGameStart          trận bắt đầu
+ *      + onGameOver           trận kết thúc
+ *      + onEloUpdate          có điểm Elo mới
+ *      + onLeaderboard        có bảng xếp hạng
+ *      + onChatMessage        có tin chat
+ *      + onSnapshot           có trạng thái trận mới
+ *      + onError              server từ chối hoặc lỗi gửi
+ *      + onDisconnected       mất kết nối TCP
+ * </pre>
  */
 public class OnlineClientManager {
     /* Sự kiện báo ngược lên giao diện */

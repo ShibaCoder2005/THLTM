@@ -38,6 +38,50 @@ import ui.WaitingRoomPanel;
  *
  *  Mất kết nối ở bất kỳ màn nào ─▶ về LOGIN.
  * </pre>
+ * <pre>
+ *  Mục lục hàm   (+ file khác gọi được, - chỉ dùng trong file này)
+ *
+ *    Khởi động
+ *      + main             chạy createAndShow trên luồng giao diện
+ *      - createAndShow    tạo cửa sổ, 4 màn hình, nối với mạng
+ *
+ *    [1] Sự kiện từ server (OnlineClientManager.Listener)
+ *      + onAuthStatus     hiện thông báo đăng ký, đăng nhập
+ *      + onLoginSuccess   sang màn sảnh
+ *      + onRoomList       hiện danh sách phòng
+ *      + onRoomEntered    sang màn phòng chờ
+ *      + onRoomUpdate     cập nhật phòng chờ
+ *      + onGameStart      sang màn đấu
+ *      + onGameOver       hiện kết quả trận
+ *      + onEloUpdate      cập nhật Elo ở màn kết quả và sảnh
+ *      + onLeaderboard    mở hộp thoại Top 10
+ *      + onChatMessage    đưa tin vào khung chat đang mở
+ *      + onSnapshot       chuyển snapshot cho GamePanel
+ *      + onError          hiện hộp thoại báo lỗi
+ *      + onDisconnected   về màn đăng nhập kèm lý do
+ *
+ *    [2] Nút trên màn kết quả (GamePanel.OnlineArenaCallbacks)
+ *      + onBackToLobby    rời phòng, về sảnh
+ *      + onRematchReady   gửi Ready, về phòng chờ
+ *
+ *    [3] Màn đăng nhập (LoginPanel.Actions)
+ *      + onLogin          kết nối nếu cần rồi đăng nhập
+ *      + onRegister       kết nối nếu cần rồi đăng ký
+ *      + onPlayOffline    vào menu chơi offline
+ *
+ *    [3] Màn sảnh (LobbyPanel.Actions)
+ *      + onRefreshRooms   xin lại danh sách phòng
+ *      + onCreateRoom     gửi yêu cầu tạo phòng
+ *      + onJoinRoom       gửi yêu cầu vào phòng
+ *      + onLeaderboard    xin bảng xếp hạng
+ *      + onSendLobbyChat  gửi chat sảnh
+ *      + onLogout         đăng xuất, về màn đăng nhập
+ *
+ *    [3] Màn phòng chờ (WaitingRoomPanel.Actions)
+ *      + onToggleReady    gửi Ready hoặc huỷ Ready
+ *      + onLeaveRoom      rời phòng, về sảnh
+ *      + onSendRoomChat   gửi chat phòng
+ * </pre>
  */
 public class Main {
     private static final String CARD_LOGIN = "LOGIN";

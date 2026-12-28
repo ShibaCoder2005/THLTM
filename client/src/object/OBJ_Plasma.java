@@ -6,6 +6,11 @@ import main.GamePanel;
 /**
  * Skill I.
  * <pre>   damage 12 | speed 7 px/khung | sống 75 khung | 1 cặp ảnh dùng cho mọi hướng</pre>
+ * <pre>
+ *  Mục lục hàm
+ *
+ *    OBJ_Plasma  đặt thông số và nạp ảnh Plasma
+ * </pre>
  */
 public class OBJ_Plasma extends Projectile {
 

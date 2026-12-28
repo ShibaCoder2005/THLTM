@@ -12,6 +12,15 @@ import net.Protocol;
  *    keyPressed  ─▶ InputStateRouter ─▶ lớp InputState ứng với gameState
  *    keyReleased ─▶ xử lý tại đây (nhả phím giữ)
  * </pre>
+ * <pre>
+ *  Mục lục hàm
+ *
+ *    KeyHandler    tạo bộ định tuyến phím
+ *    getGamePanel  trả GamePanel cho các lớp InputState
+ *    keyTyped      không dùng, interface bắt buộc có
+ *    keyPressed    chuyển phím cho lớp xử lý của màn hiện tại
+ *    keyReleased   tắt cờ phím khi nhả
+ * </pre>
  */
 public class KeyHandler implements KeyListener {
     GamePanel gp;

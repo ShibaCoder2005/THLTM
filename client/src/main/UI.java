@@ -31,6 +31,22 @@ import net.Protocol;
  * │  gợi ý phím                                          Ping: 5 ms   │
  * └───────────────────────────────────────────────────────────────────┘
  * </pre>
+ * <pre>
+ *  Mục lục hàm   (+ file khác gọi được, - chỉ dùng trong file này)
+ *
+ *    + UI                   nạp font chữ
+ *    + addMessage           thêm một thông báo ngắn
+ *    + draw                 chọn phần cần vẽ theo gameState
+ *    - drawOnlineHud        ping, đồng hồ, nhãn x2, số đếm ngược
+ *    - drawFighterBars      thanh máu và tên một đấu sĩ
+ *    + drawMessage          các thông báo đang hiện, tự tắt sau 2 giây
+ *    - drawControlsHint     dòng gợi ý phím ở cạnh dưới
+ *    + drawTitleScreen      menu chính (offline)
+ *    + drawPauseScreen      màn tạm dừng
+ *    + drawGameOverScreen   màn kết quả
+ *    + drawSubWindow        khung nền bo góc
+ *    + getXforCenteredText  tính x để chữ nằm giữa màn hình
+ * </pre>
  */
 public class UI {
     GamePanel gp;

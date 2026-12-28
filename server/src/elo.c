@@ -11,6 +11,18 @@
  *    │ UPDATE users (P2)              │   ─▶ ROLLBACK, không ghi gì
  *    │ INSERT INTO matches            │
  *    └─ COMMIT ───────────────────────┘
+ *
+ * Mục lục hàm   (+ file khác gọi được, - chỉ dùng trong file này)
+ *
+ *   Công thức
+ *     + elo_expected_score      xác suất thắng lý thuyết của một bên
+ *     + elo_calculate           tính Elo mới và mức tăng giảm của cả hai
+ *     + elo_pack_update         đóng gói ELO_UPDATE (big-endian)
+ *
+ *   SQLite
+ *     - query_user_elo          đọc Elo hiện tại của một người
+ *     + elo_db_record_match     ghi trận và cập nhật Elo hai người trong một transaction
+ *     + elo_db_get_leaderboard  lấy Top N cho bảng xếp hạng
  */
 
 #include "elo.h"

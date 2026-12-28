@@ -70,16 +70,16 @@ Con số chính xác (30 tick một lần, 2 máu, dung nham không bị nhân �
 
 | Chức năng | Vị trí |
 |---|---|
-| Nạp bản đồ | [`map_mode.c:48`](../../server/src/map_mode.c#L48) `map_load_builtin()` |
-| Kiểm tra ô tường, ô dung nham | [`map_mode.c:62`](../../server/src/map_mode.c#L62) `map_is_solid_tile()`, [`map_mode.c:72`](../../server/src/map_mode.c#L72) `map_is_lava_tile()` |
-| Đốt máu | [`map_mode.c:134`](../../server/src/map_mode.c#L134) `mode_tick_lava()` |
-| Nhân sát thương | [`map_mode.c:124`](../../server/src/map_mode.c#L124) `mode_scale_damage()` |
-| Số giây còn lại | [`map_mode.c:164`](../../server/src/map_mode.c#L164) `mode_remaining_sec()` |
-| Phân thắng thua khi hết giờ | [`map_mode.c:178`](../../server/src/map_mode.c#L178) `mode_check_sudden_death()` |
+| Nạp bản đồ | [`map_mode.c:64`](../../server/src/map_mode.c#L64) `map_load_builtin()` |
+| Kiểm tra ô tường, ô dung nham | [`map_mode.c:78`](../../server/src/map_mode.c#L78) `map_is_solid_tile()`, [`map_mode.c:88`](../../server/src/map_mode.c#L88) `map_is_lava_tile()` |
+| Đốt máu | [`map_mode.c:150`](../../server/src/map_mode.c#L150) `mode_tick_lava()` |
+| Nhân sát thương | [`map_mode.c:140`](../../server/src/map_mode.c#L140) `mode_scale_damage()` |
+| Số giây còn lại | [`map_mode.c:180`](../../server/src/map_mode.c#L180) `mode_remaining_sec()` |
+| Phân thắng thua khi hết giờ | [`map_mode.c:194`](../../server/src/map_mode.c#L194) `mode_check_sudden_death()` |
 | Bản đồ phía client | [`arena.txt`](../../client/res/maps/arena.txt), [`volcano.txt`](../../client/res/maps/volcano.txt) |
-| Vẽ đồng hồ và nhãn x2 | [`UI.java:90`](../../client/src/main/UI.java#L90) `drawOnlineHud()` |
+| Vẽ đồng hồ và nhãn x2 | [`UI.java:106`](../../client/src/main/UI.java#L106) `drawOnlineHud()` |
 
-[`map_mode.c:134`](../../server/src/map_mode.c#L134-L161)
+[`map_mode.c:150`](../../server/src/map_mode.c#L150-L177)
 
 ```c
 int mode_tick_lava(const arena_map_t *map,
@@ -112,7 +112,7 @@ int mode_tick_lava(const arena_map_t *map,
 }
 ```
 
-[`map_mode.c:178`](../../server/src/map_mode.c#L178-L197)
+[`map_mode.c:194`](../../server/src/map_mode.c#L194-L213)
 
 ```c
 sudden_death_result_t mode_check_sudden_death(uint32_t elapsed_ticks,

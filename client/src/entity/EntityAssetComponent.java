@@ -8,6 +8,12 @@ import main.UtilityTool;
 
 /**
  * Thành phần nạp ảnh PNG và phóng về đúng cỡ.
+ * <pre>
+ *  Mục lục hàm
+ *
+ *    setup          nạp ảnh PNG và phóng về đúng cỡ, in lỗi nếu đọc hỏng
+ *    setupOptional  như setup nhưng im lặng khi lỗi
+ * </pre>
  */
 class EntityAssetComponent {
 

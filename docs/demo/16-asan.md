@@ -85,12 +85,12 @@ Dòng cuối phải là `ALL E2E TESTS PASSED`. Bước E2E 8 gửi `SIGTERM` v�
 | Chức năng | Vị trí |
 |---|---|
 | Cờ biên dịch `ASAN_FLAGS`, đích `asan`, `test-asan` | [`server/Makefile`](../../server/Makefile) |
-| Dọn dẹp khi thoát | [`main.c:667`](../../server/src/main.c#L667) `main()` mục `[9.5]` |
-| Đóng mọi phiên | [`auth.c:32`](../../server/src/auth.c#L32) `sess_mgr_free_all()` |
-| Sao chép chuỗi luôn có kết thúc | [`utils.c:42`](../../server/src/utils.c#L42) `util_copy_str()` |
-| Chặn độ dài trước khi chép | [`net_tcp.c:69`](../../server/src/net_tcp.c#L69) `tcp_conn_pop_frame()` |
+| Dọn dẹp khi thoát | [`main.c:699`](../../server/src/main.c#L699) `main()` mục `[9.5]` |
+| Đóng mọi phiên | [`auth.c:52`](../../server/src/auth.c#L52) `sess_mgr_free_all()` |
+| Sao chép chuỗi luôn có kết thúc | [`utils.c:51`](../../server/src/utils.c#L51) `util_copy_str()` |
+| Chặn độ dài trước khi chép | [`net_tcp.c:78`](../../server/src/net_tcp.c#L78) `tcp_conn_pop_frame()` |
 
-[`main.c:828`](../../server/src/main.c#L828-L835)
+[`main.c:860`](../../server/src/main.c#L860-L867)
 
 ```c
     /* ---- [9.5] dọn dẹp khi nhận tín hiệu dừng ---- */
@@ -103,7 +103,7 @@ Dòng cuối phải là `ALL E2E TESTS PASSED`. Bước E2E 8 gửi `SIGTERM` v�
 }
 ```
 
-[`utils.c:42`](../../server/src/utils.c#L42-L45)
+[`utils.c:51`](../../server/src/utils.c#L51-L54)
 
 ```c
 void util_copy_str(char *dst, size_t dst_size, const char *src) {

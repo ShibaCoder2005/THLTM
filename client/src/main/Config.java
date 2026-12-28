@@ -13,6 +13,13 @@ import java.io.IOException;
  *    dòng 2:  0..5         âm lượng nhạc
  *    dòng 3:  0..5         âm lượng hiệu ứng
  * </pre>
+ * <pre>
+ *  Mục lục hàm
+ *
+ *    Config      gắn với GamePanel
+ *    saveConfig  ghi config.txt (hiện chưa nơi nào gọi)
+ *    loadConfig  đọc config.txt khi mở chương trình
+ * </pre>
  */
 public class Config {
     GamePanel gp;

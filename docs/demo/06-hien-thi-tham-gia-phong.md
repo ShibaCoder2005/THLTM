@@ -76,16 +76,16 @@ Danh sách phòng: `00 01` là số phòng (2 byte big-endian), sau đó mỗi p
 
 | Chức năng | Vị trí |
 |---|---|
-| Vẽ bảng phòng | [`LobbyPanel.java:177`](../../client/src/ui/LobbyPanel.java#L177) `setRooms()` |
-| Giải mã danh sách | [`PacketCodec.java:138`](../../client/src/net/PacketCodec.java#L138) `decodeRoomList()` |
-| Đóng gói danh sách | [`room.c:125`](../../server/src/room.c#L125) `room_serialize_list()` |
-| Vào phòng | [`room.c:163`](../../server/src/room.c#L163) `room_join()` |
-| Rời phòng, chuyển chủ | [`room.c:195`](../../server/src/room.c#L195) `room_leave()` |
-| Ready và tạo token | [`room.c:248`](../../server/src/room.c#L248) `room_set_ready()` |
-| Gửi cho cả phòng | [`main.c:118`](../../server/src/main.c#L118) `send_to_room()`, [`main.c:126`](../../server/src/main.c#L126) `send_room_update()` |
-| Vẽ phòng chờ | [`WaitingRoomPanel.java:122`](../../client/src/ui/WaitingRoomPanel.java#L122) `updateRoom()` |
+| Vẽ bảng phòng | [`LobbyPanel.java:194`](../../client/src/ui/LobbyPanel.java#L194) `setRooms()` |
+| Giải mã danh sách | [`PacketCodec.java:174`](../../client/src/net/PacketCodec.java#L174) `decodeRoomList()` |
+| Đóng gói danh sách | [`room.c:151`](../../server/src/room.c#L151) `room_serialize_list()` |
+| Vào phòng | [`room.c:189`](../../server/src/room.c#L189) `room_join()` |
+| Rời phòng, chuyển chủ | [`room.c:221`](../../server/src/room.c#L221) `room_leave()` |
+| Ready và tạo token | [`room.c:274`](../../server/src/room.c#L274) `room_set_ready()` |
+| Gửi cho cả phòng | [`main.c:150`](../../server/src/main.c#L150) `send_to_room()`, [`main.c:158`](../../server/src/main.c#L158) `send_room_update()` |
+| Vẽ phòng chờ | [`WaitingRoomPanel.java:134`](../../client/src/ui/WaitingRoomPanel.java#L134) `updateRoom()` |
 
-[`room.c:163`](../../server/src/room.c#L163-L187)
+[`room.c:189`](../../server/src/room.c#L189-L213)
 
 ```c
 uint8_t room_join(room_manager_t *mgr,
@@ -115,7 +115,7 @@ uint8_t room_join(room_manager_t *mgr,
 }
 ```
 
-[`room.c:195`](../../server/src/room.c#L195-L225)
+[`room.c:221`](../../server/src/room.c#L221-L251)
 
 ```c
 uint8_t room_leave(room_manager_t *mgr,

@@ -11,6 +11,31 @@ Kiem tra toan bo 8 luong da chot:
   6. Loc goi UDP seq tre + Emote (1..4) hien thi trong Snapshot
   7. Surrender -> GAME_OVER + ELO_UPDATE + Leaderboard (uint16 count + 48B entries)
   8. Rematch ngay trong phong cu (Ready lan 2) + TCP drop disconnect + SIGTERM exit 0 (0 leak ASan)
+
+Mục lục hàm
+
+  Tiện ích
+    sha256_hex      băm mật khẩu như client
+    pad_bytes       chuỗi sang mảng byte cố định
+    unpad_str       mảng byte cố định sang chuỗi
+    recv_exact      đọc đủ n byte từ TCP
+
+  class TcpPeer: client TCP giả
+    __init__        kết nối server
+    send_frame      gửi một frame
+    recv_frame      nhận một frame
+    recv_until      nhận đến khi gặp opcode cần tìm
+    close           đóng kết nối
+
+  Đóng gói, giải gói
+    pack_auth       gói đăng ký, đăng nhập
+    pack_chat       gói chat
+    parse_chat      đọc gói chat
+    parse_snapshot  đọc snapshot 64 byte
+
+  Chạy kiểm thử
+    main            khởi động server và chạy 8 bước
+    drain_last      (trong main) lấy snapshot cuối trong một khoảng thời gian
 """
 
 import argparse

@@ -38,6 +38,23 @@ import net.Protocol;
  * │           (tối đa 20 phòng)               │ [ nhập tin ... ] [Gui]     │
  * └────────────────────────────────────────────────────────────────────────┘
  * </pre>
+ * <pre>
+ *  Mục lục hàm   (+ file khác gọi được, - chỉ dùng trong file này)
+ *      + LobbyPanel        dựng màn sảnh, gắn sự kiện nút
+ *      - showCreateDialog  hộp thoại tạo phòng
+ *      + setUser           hiện tên, Elo, thắng thua
+ *      + setRooms          hiện danh sách phòng
+ *      + clearChat         xoá khung chat
+ *      + appendChat        thêm một tin vào khung chat
+ *
+ *    interface Actions (Main cài đặt)
+ *      + onRefreshRooms    bấm làm mới danh sách
+ *      + onCreateRoom      xác nhận tạo phòng
+ *      + onJoinRoom        chọn vào phòng
+ *      + onLeaderboard     bấm xem bảng xếp hạng
+ *      + onSendLobbyChat   gửi chat
+ *      + onLogout          bấm đăng xuất
+ * </pre>
  */
 public class LobbyPanel extends JPanel {
     public interface Actions {

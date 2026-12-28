@@ -2,6 +2,15 @@
  * utils.c - Đồng hồ, so sánh seq, chuỗi, sticky input
  *
  * Xem sơ đồ sticky input ở utils.h.
+ *
+ * Mục lục hàm
+ *
+ *   util_now_us         thời gian đơn điệu tính bằng micro giây
+ *   util_now_ms         thời gian đơn điệu tính bằng mili giây
+ *   util_seq_is_newer   so số thứ tự 16 bit, đúng cả khi quay vòng
+ *   util_copy_str       chép chuỗi an toàn, luôn có ký tự kết thúc
+ *   util_sticky_push    ghi nhớ phím hành động vừa bấm
+ *   util_sticky_sample  lấy phím dùng cho tick này
  */
 
 #include "utils.h"

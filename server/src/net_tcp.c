@@ -3,6 +3,15 @@
  *
  *    nhận:  recv ─▶ rbuf ─▶ tcp_conn_pop_frame ─▶ (header, payload)
  *    gửi :  tcp_conn_queue_frame ─▶ wbuf ─▶ tcp_conn_flush ─▶ send
+ *
+ * Mục lục hàm
+ *
+ *   net_bind              tạo socket non-blocking và gắn vào cổng (dùng cho cả TCP và UDP)
+ *   tcp_conn_init         khởi tạo bộ đệm rbuf, wbuf cho một kết nối
+ *   tcp_conn_read         đọc dữ liệu từ socket vào rbuf
+ *   tcp_conn_pop_frame    tách một frame hoàn chỉnh khỏi rbuf
+ *   tcp_conn_queue_frame  xếp một frame vào wbuf chờ gửi
+ *   tcp_conn_flush        gửi wbuf ra socket đến khi hết hoặc socket đầy
  */
 
 #include "net_tcp.h"

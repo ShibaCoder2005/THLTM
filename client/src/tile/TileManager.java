@@ -23,6 +23,16 @@ import net.Protocol;
  *
  *  Sửa file map thì phải sửa bản đồ tích hợp trong server/src/map_mode.c.
  * </pre>
+ * <pre>
+ *  Mục lục hàm   (+ file khác gọi được, - chỉ dùng trong file này)
+ *
+ *    + TileManager    đọc danh sách ô, nạp ảnh và hai bản đồ
+ *    + getTileImage   nạp ảnh cho mọi loại ô
+ *    - setupLavaTile  tự vẽ ô dung nham (không có file ảnh)
+ *    + setup          nạp ảnh một loại ô
+ *    + loadMap        đọc file bản đồ vào mảng
+ *    + draw           vẽ các ô nền
+ * </pre>
  */
 public class TileManager {
     GamePanel gp;

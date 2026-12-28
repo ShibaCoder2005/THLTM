@@ -6,6 +6,11 @@ import java.awt.image.BufferedImage;
 
 /**
  * Phóng/thu ảnh sprite về kích thước ô.
+ * <pre>
+ *  Mục lục hàm
+ *
+ *    scaleImage  phóng ảnh (2 bản: mượt, hoặc giữ nét pixel art)
+ * </pre>
  */
 public class UtilityTool {
     public BufferedImage scaleImage(BufferedImage original, int width, int height) {

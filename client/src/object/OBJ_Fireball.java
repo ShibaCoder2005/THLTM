@@ -6,6 +6,11 @@ import main.GamePanel;
 /**
  * Skill F.
  * <pre>   damage 6 | speed 5 px/khung | sống 50 khung | ảnh riêng cho 4 hướng</pre>
+ * <pre>
+ *  Mục lục hàm
+ *
+ *    OBJ_Fireball  đặt thông số và nạp ảnh Fireball
+ * </pre>
  */
 public class OBJ_Fireball extends Projectile {
 

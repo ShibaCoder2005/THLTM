@@ -11,6 +11,15 @@ import entity.data.EntitySprites;
  *      ▲                                                     │
  *      └──────────────── ngừng di chuyển ────────────────────┘
  * </pre>
+ * <pre>
+ *  Mục lục hàm   (+ file khác gọi được, - chỉ dùng trong file này)
+ *
+ *    - WalkAnimation      chặn tạo đối tượng (lớp chỉ có hàm static)
+ *    + resetToIdle        về khung đứng yên
+ *    + tick               đếm khung, đổi sang bước chân kế tiếp
+ *    + resolveFrame       chọn ảnh theo số khung, thiếu thì dùng ảnh khác
+ *    + frameForDirection  lấy ảnh theo hướng và số khung
+ * </pre>
  */
 public final class WalkAnimation {
 

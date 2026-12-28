@@ -7,6 +7,10 @@
  *    udp_header_t (8B, big-endian)  +  payload  ──sendto──▶  client
  *    payload tối đa MAX_UDP_PACKET - 8 = 504 byte.
  *    Gửi xong không chờ, không gửi lại: snapshot sau sẽ thay thế gói bị mất.
+ *
+ * Hàm khai báo (cài đặt ở net_udp.c)
+ *
+ *   net_udp_send_packet  ghép header 8 byte với payload rồi gửi một gói UDP
  */
 
 #include <netinet/in.h>

@@ -6,6 +6,11 @@ import main.GamePanel;
 /**
  * Kiếm gỗ.
  * <pre>   damage 4 | attackArea 30x30</pre>
+ * <pre>
+ *  Mục lục hàm
+ *
+ *    OBJ_Sword_Normal  đặt thông số và nạp ảnh kiếm
+ * </pre>
  */
 public class OBJ_Sword_Normal extends Entity {
 

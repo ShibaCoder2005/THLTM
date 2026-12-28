@@ -5,6 +5,11 @@ import entity.Entity;
 /**
  * Offline: cập nhật mảng đạn.
  * <pre>   slot còn sống ─▶ update() ;  đã chết ─▶ slot = null</pre>
+ * <pre>
+ *  Mục lục hàm
+ *
+ *    updateSlots  cập nhật đạn còn sống, xoá đạn đã chết
+ * </pre>
  */
 public class EntitySlotUpdater {
 

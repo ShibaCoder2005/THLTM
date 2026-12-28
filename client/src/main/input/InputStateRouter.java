@@ -18,6 +18,12 @@ import main.TitleInputState;
  *               ├─ pause    ─▶ PauseInputState
  *               └─ gameOver ─▶ GameOverInputState
  * </pre>
+ * <pre>
+ *  Mục lục hàm
+ *
+ *    InputStateRouter  lập bảng gameState và lớp xử lý
+ *    dispatch          chuyển phím cho lớp xử lý của màn hiện tại
+ * </pre>
  */
 public class InputStateRouter {
 

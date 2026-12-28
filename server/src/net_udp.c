@@ -4,6 +4,10 @@
  *    buf: [0x55][opcode][seq BE16][token BE32][ payload ... ]
  *          └──────────── header 8 byte ─────┘
  *    Dùng cho HANDSHAKE_ACK, PONG, SNAPSHOT.
+ *
+ * Mục lục hàm
+ *
+ *   net_udp_send_packet  ghép header 8 byte với payload rồi gửi một gói UDP
  */
 
 #include "net_udp.h"

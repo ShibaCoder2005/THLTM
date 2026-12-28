@@ -72,15 +72,15 @@ Unit test không phủ các luật đánh nhau, nên công cụ này là bằng 
 | Chức năng | Vị trí |
 |---|---|
 | Hằng số cân bằng (máu, sát thương, tốc độ) | [`protocol/protocol.h`](../../protocol/protocol.h) mục 2 |
-| Cập nhật một đấu sĩ | [`game_session.c:338`](../../server/src/game_session.c#L338) `update_fighter()` |
-| Vùng chém theo hướng | [`game_session.c:73`](../../server/src/game_session.c#L73) `sword_hit_rect()` |
-| Trừ máu | [`game_session.c:280`](../../server/src/game_session.c#L280) `apply_damage()` |
-| Sinh đạn | [`game_session.c:299`](../../server/src/game_session.c#L299) `spawn_projectile()` |
-| Bay và trúng đạn | [`game_session.c:466`](../../server/src/game_session.c#L466) `update_projectiles()` |
-| Hai hình chữ nhật giao nhau | [`game_session.c:42`](../../server/src/game_session.c#L42) `rects_overlap()` |
-| Va chạm tường | [`map_mode.c:100`](../../server/src/map_mode.c#L100) `map_fighter_collides_solid()` |
+| Cập nhật một đấu sĩ | [`game_session.c:368`](../../server/src/game_session.c#L368) `update_fighter()` |
+| Vùng chém theo hướng | [`game_session.c:103`](../../server/src/game_session.c#L103) `sword_hit_rect()` |
+| Trừ máu | [`game_session.c:310`](../../server/src/game_session.c#L310) `apply_damage()` |
+| Sinh đạn | [`game_session.c:329`](../../server/src/game_session.c#L329) `spawn_projectile()` |
+| Bay và trúng đạn | [`game_session.c:496`](../../server/src/game_session.c#L496) `update_projectiles()` |
+| Hai hình chữ nhật giao nhau | [`game_session.c:72`](../../server/src/game_session.c#L72) `rects_overlap()` |
+| Va chạm tường | [`map_mode.c:116`](../../server/src/map_mode.c#L116) `map_fighter_collides_solid()` |
 
-[`game_session.c:280`](../../server/src/game_session.c#L280-L291)
+[`game_session.c:310`](../../server/src/game_session.c#L310-L321)
 
 ```c
 static void apply_damage(battle_slot_t *target, int dmg) {
@@ -97,7 +97,7 @@ static void apply_damage(battle_slot_t *target, int dmg) {
 }
 ```
 
-[`game_session.c:466`](../../server/src/game_session.c#L466-L500)
+[`game_session.c:496`](../../server/src/game_session.c#L496-L530)
 
 ```c
 static void update_projectiles(battle_session_t *b) {

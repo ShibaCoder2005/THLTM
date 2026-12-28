@@ -16,6 +16,28 @@
  *
  *   Giới hạn: 20 phòng, tên 3..31 byte, không trùng, không toàn khoảng trắng,
  *   không có ký tự điều khiển.
+ *
+ * Hàm khai báo (cài đặt ở room.c)
+ *
+ *   Kiểm tra dữ liệu
+ *     room_validate_name   tên phòng có hợp lệ không
+ *
+ *   Vòng đời phòng
+ *     room_mgr_init        xoá trắng danh sách 20 phòng
+ *     room_create          tạo phòng, người tạo làm host (P1)
+ *     room_join            vào phòng làm P2
+ *     room_leave           rời phòng: xoá phòng hoặc chuyển host
+ *     room_set_ready       đổi cờ Ready; đủ hai người thì bắt đầu trận
+ *     room_end_battle      hết trận, đưa phòng về trạng thái chờ đấu lại
+ *     room_set_player_elo  cập nhật Elo mới vào thông tin phòng
+ *
+ *   Đóng gói gửi đi
+ *     room_serialize_list  đóng gói danh sách phòng
+ *     room_build_update    đóng gói trạng thái một phòng
+ *
+ *   Tìm kiếm
+ *     room_find_by_id      tìm phòng theo mã phòng
+ *     room_find_by_user    tìm phòng mà một người đang ở
  */
 
 #include <stddef.h>

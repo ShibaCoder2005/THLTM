@@ -67,14 +67,14 @@ Trong `ELO_UPDATE`: `00 00 03 e8` = 1000, `00 00 03 f8` = 1016, `00 00 00 10` = 
 
 | Chức năng | Vị trí |
 |---|---|
-| Xác suất thắng kỳ vọng | [`elo.c:29`](../../server/src/elo.c#L29) `elo_expected_score()` |
-| Tính điểm mới | [`elo.c:34`](../../server/src/elo.c#L34) `elo_calculate()` |
-| Ghi giao dịch | [`elo.c:74`](../../server/src/elo.c#L74) `elo_db_record_match()` |
-| Gọi khi hết trận | [`main.c:147`](../../server/src/main.c#L147) `finish_battle()` |
+| Xác suất thắng kỳ vọng | [`elo.c:41`](../../server/src/elo.c#L41) `elo_expected_score()` |
+| Tính điểm mới | [`elo.c:46`](../../server/src/elo.c#L46) `elo_calculate()` |
+| Ghi giao dịch | [`elo.c:86`](../../server/src/elo.c#L86) `elo_db_record_match()` |
+| Gọi khi hết trận | [`main.c:179`](../../server/src/main.c#L179) `finish_battle()` |
 | Cấu trúc bảng | `SCHEMA_SQL` trong [`db.c`](../../server/src/db.c) |
-| Tên hạng | [`Protocol.java:166`](../../client/src/net/Protocol.java#L166) `rankTier()` |
+| Tên hạng | [`Protocol.java:178`](../../client/src/net/Protocol.java#L178) `rankTier()` |
 
-[`elo.c:34`](../../server/src/elo.c#L34-L45)
+[`elo.c:46`](../../server/src/elo.c#L46-L57)
 
 ```c
 void elo_calculate(int r1, int r2, double score1,
@@ -91,7 +91,7 @@ void elo_calculate(int r1, int r2, double score1,
 }
 ```
 
-[`elo.c:74`](../../server/src/elo.c#L74-L112)
+[`elo.c:86`](../../server/src/elo.c#L86-L124)
 
 ```c
 int elo_db_record_match(sqlite3 *db, const elo_match_record_t *rec,
