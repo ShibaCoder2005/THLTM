@@ -15,8 +15,38 @@
  * phím chỉ xảy ra trong tick. P1 được cập nhật trước P2 nên khi hai bên cùng ra
  * đòn kết liễu trong một tick, P1 thắng.
  *
- * Mục lục: [1] Hình học va chạm  [2] Quản lý trận  [3] Gói UDP
- *          [4] Chiến đấu  [5] Tick  [6] Đóng gói snapshot
+ * Mục lục hàm   (+ file khác gọi được, - chỉ dùng trong file này)
+ *
+ *   [1] Hình học va chạm
+ *     - rects_overlap         hai hình chữ nhật có giao nhau không
+ *     - fighter_solid_rect    vùng thân 16x16 của đấu sĩ hoặc đạn
+ *     - sword_hit_rect        vùng kiếm chém tới theo hướng quay mặt
+ *
+ *   [2] Quản lý trận
+ *     - init_slot             đặt đấu sĩ vào ô xuất phát, đầy máu
+ *     + battle_mgr_init       xoá trắng danh sách trận
+ *     + battle_start          tạo trận từ một phòng đã đủ Ready
+ *     + battle_remove         giải phóng ô trận
+ *     + battle_find_by_token  từ token suy ra trận và người chơi
+ *     + battle_find_by_user   tìm trận mà một người đang đấu
+ *
+ *   [3] Gói UDP
+ *     - apply_emote           bật biểu cảm 1..4 trong 2 giây
+ *     + battle_handle_udp     nhận HANDSHAKE, INPUT, EMOTE...; lọc token và seq cũ
+ *
+ *   [4] Chiến đấu
+ *     - apply_damage          trừ máu, xét đỡ đòn và chết
+ *     - spawn_projectile      tạo đạn Fireball hoặc Plasma
+ *     - update_fighter        một tick của một đấu sĩ: đỡ, đi, chém, bắn, dung nham
+ *     - update_projectiles    một tick của mọi viên đạn: bay, chạm tường, trúng người
+ *
+ *   [5] Tick
+ *     + battle_tick           chạy một nhịp trận đấu và xét kết thúc
+ *     + battle_forfeit_user   xử thua ngay (đầu hàng, rời phòng, đứt TCP)
+ *
+ *   [6] Đóng gói snapshot
+ *     - pack_fighter          đổi một đấu sĩ sang dạng gửi đi
+ *     + battle_pack_snapshot  đóng gói toàn bộ trận thành 64 byte
  */
 
 #include "game_session.h"

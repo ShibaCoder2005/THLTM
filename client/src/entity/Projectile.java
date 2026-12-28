@@ -8,6 +8,13 @@ import main.GamePanel;
  *    set() ─▶ bay mỗi khung speed px ─▶ trúng đối thủ hoặc hết life ─▶ alive = false
  *  Online: vị trí lấy từ snapshot, update() không được gọi.
  * </pre>
+ * <pre>
+ *  Mục lục hàm
+ *
+ *    Projectile  tạo viên đạn
+ *    set         phóng đạn: vị trí, hướng, người bắn
+ *    update      bay một bước, xét trúng và hết thời gian sống (offline)
+ * </pre>
  */
 public class Projectile extends Entity {
     Entity user;

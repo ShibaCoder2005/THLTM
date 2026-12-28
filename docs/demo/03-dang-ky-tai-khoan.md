@@ -74,15 +74,15 @@ sqlite3 -header -column /tmp/demo.db \
 
 | Chức năng | Vị trí |
 |---|---|
-| Nút "Dang ky" gọi mạng | [`Main.java:211`](../../client/src/main/Main.java#L211) `onRegister()` |
-| Băm SHA-256 | [`PacketCodec.java:42`](../../client/src/net/PacketCodec.java#L42) `sha256Hex()` |
-| Đóng gói 96 byte (tên 32 + hash 64) | [`PacketCodec.java:97`](../../client/src/net/PacketCodec.java#L97) `encodeAuthReq()` |
-| Nhận opcode `0x01` | [`main.c:341`](../../server/src/main.c#L341) `dispatch_tcp_frame()` |
-| Tách tên và hash | [`auth.c:92`](../../server/src/auth.c#L92) `unpack_auth_req()` |
-| Kiểm tra định dạng | [`db.c:55`](../../server/src/db.c#L55) `valid_credentials()` |
-| Ghi CSDL | [`db.c:75`](../../server/src/db.c#L75) `db_register_user()` |
+| Nút "Dang ky" gọi mạng | [`Main.java:255`](../../client/src/main/Main.java#L255) `onRegister()` |
+| Băm SHA-256 | [`PacketCodec.java:78`](../../client/src/net/PacketCodec.java#L78) `sha256Hex()` |
+| Đóng gói 96 byte (tên 32 + hash 64) | [`PacketCodec.java:133`](../../client/src/net/PacketCodec.java#L133) `encodeAuthReq()` |
+| Nhận opcode `0x01` | [`main.c:373`](../../server/src/main.c#L373) `dispatch_tcp_frame()` |
+| Tách tên và hash | [`auth.c:112`](../../server/src/auth.c#L112) `unpack_auth_req()` |
+| Kiểm tra định dạng | [`db.c:62`](../../server/src/db.c#L62) `valid_credentials()` |
+| Ghi CSDL | [`db.c:82`](../../server/src/db.c#L82) `db_register_user()` |
 
-[`db.c:55`](../../server/src/db.c#L55-L62)
+[`db.c:62`](../../server/src/db.c#L62-L69)
 
 ```c
 static int valid_credentials(const char *username, const char *password_hash) {
@@ -95,7 +95,7 @@ static int valid_credentials(const char *username, const char *password_hash) {
 }
 ```
 
-[`db.c:75`](../../server/src/db.c#L75-L95)
+[`db.c:82`](../../server/src/db.c#L82-L102)
 
 ```c
 uint8_t db_register_user(sqlite3 *db, const char *username, const char *password_hash) {

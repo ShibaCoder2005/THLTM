@@ -31,6 +31,18 @@ import net.Protocol;
  * │                     dòng trạng thái                              │
  * └──────────────────────────────────────────────────────────────────┘
  * </pre>
+ * <pre>
+ *  Mục lục hàm   (+ file khác gọi được, - chỉ dùng trong file này)
+ *      + LoginPanel     dựng màn đăng nhập, gắn sự kiện nút
+ *      - addRow         thêm một hàng nhãn và ô nhập
+ *      - parsePort      đọc cổng, nhập sai thì dùng 5500
+ *      + setStatus      hiện dòng thông báo xanh hoặc đỏ
+ *
+ *    interface Actions (Main cài đặt)
+ *      + onLogin        bấm đăng nhập
+ *      + onRegister     bấm đăng ký
+ *      + onPlayOffline  bấm chơi offline
+ * </pre>
  */
 public class LoginPanel extends JPanel {
     public interface Actions {

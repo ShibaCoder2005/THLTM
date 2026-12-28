@@ -10,6 +10,19 @@ Giao thuc bam sat protocol/protocol.h:
 Vi du su dung:
   python3 tests/test_ping_jitter.py --self-test --count 50 --interval-ms 2 --sim-delay-ms 4 --sim-jitter-ms 2
   python3 tests/test_ping_jitter.py --host 127.0.0.1 --port 5501 --token 12345 --count 100
+
+Mục lục hàm
+    percentile  tính phân vị P50, P95, P99
+
+  class MockPongServer: server giả cho --self-test
+    __init__    mở socket UDP, đặt độ trễ và tỉ lệ mất gói
+    start       chạy luồng trả lời
+    stop        dừng luồng, đóng socket
+    _serve      nhận PING, trả PONG
+
+  Đo
+    run_probe   gửi PING liên tục, ghi lại RTT và số gói mất
+    main        đọc tham số, đo, in báo cáo
 """
 
 import argparse

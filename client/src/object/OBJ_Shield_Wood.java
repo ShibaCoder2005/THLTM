@@ -5,6 +5,11 @@ import main.GamePanel;
 
 /**
  * Khiên gỗ (trang bị hiển thị; đỡ đòn do cờ blocking quyết định).
+ * <pre>
+ *  Mục lục hàm
+ *
+ *    OBJ_Shield_Wood  đặt tên và nạp ảnh khiên
+ * </pre>
  */
 public class OBJ_Shield_Wood extends Entity {
 

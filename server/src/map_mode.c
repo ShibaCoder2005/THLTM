@@ -3,6 +3,22 @@
  *
  * Bảng mã ô: xem map_mode.h.
  * Phải khớp với client/res/maps/arena.txt và volcano.txt (unit test đối chiếu).
+ *
+ * Mục lục hàm   (+ file khác gọi được, - chỉ dùng trong file này)
+ *
+ *   Bản đồ
+ *     + map_load_builtin            nạp một trong hai bản đồ có sẵn
+ *     + map_is_solid_tile           ô có chặn đường không (ngoài bản đồ tính là tường)
+ *     + map_is_lava_tile            ô có phải dung nham không
+ *     - fighter_solid_bounds        thân đấu sĩ đang phủ những ô nào
+ *     + map_fighter_collides_solid  đấu sĩ có chạm tường hoặc cột không
+ *     + map_fighter_on_lava         đấu sĩ có đang chạm dung nham không
+ *
+ *   Chế độ chơi
+ *     + mode_scale_damage           nhân đôi sát thương nếu bật Double Damage
+ *     + mode_tick_lava              đếm thời gian đứng trên dung nham và trừ máu
+ *     + mode_remaining_sec          số giây còn lại của Sudden Death
+ *     + mode_check_sudden_death     hết giờ chưa và ai thắng
  */
 
 #include "map_mode.h"

@@ -71,14 +71,14 @@ Unit test: `cd server && make test`, hàm `test_room` (tối đa 20 phòng, trù
 
 | Chức năng | Vị trí |
 |---|---|
-| Hộp thoại tạo phòng | [`LobbyPanel.java:137`](../../client/src/ui/LobbyPanel.java#L137) `showCreateDialog()` |
-| Đóng gói 36 byte | [`PacketCodec.java:116`](../../client/src/net/PacketCodec.java#L116) `encodeRoomCreateReq()` |
-| Nhận lệnh, đổi trạng thái phiên | [`main.c:341`](../../server/src/main.c#L341) `dispatch_tcp_frame()`, nhánh `OP_TCP_ROOM_CREATE_REQ` |
-| Kiểm tra tên | [`room.c:40`](../../server/src/room.c#L40) `room_validate_name()` |
-| Tạo phòng | [`room.c:72`](../../server/src/room.c#L72) `room_create()` |
-| Gửi trạng thái phòng 120 byte | [`room.c:310`](../../server/src/room.c#L310) `room_build_update()` |
+| Hộp thoại tạo phòng | [`LobbyPanel.java:154`](../../client/src/ui/LobbyPanel.java#L154) `showCreateDialog()` |
+| Đóng gói 36 byte | [`PacketCodec.java:152`](../../client/src/net/PacketCodec.java#L152) `encodeRoomCreateReq()` |
+| Nhận lệnh, đổi trạng thái phiên | [`main.c:373`](../../server/src/main.c#L373) `dispatch_tcp_frame()`, nhánh `OP_TCP_ROOM_CREATE_REQ` |
+| Kiểm tra tên | [`room.c:66`](../../server/src/room.c#L66) `room_validate_name()` |
+| Tạo phòng | [`room.c:98`](../../server/src/room.c#L98) `room_create()` |
+| Gửi trạng thái phòng 120 byte | [`room.c:336`](../../server/src/room.c#L336) `room_build_update()` |
 
-[`room.c:72`](../../server/src/room.c#L72-L118)
+[`room.c:98`](../../server/src/room.c#L98-L144)
 
 ```c
 uint8_t room_create(room_manager_t *mgr,

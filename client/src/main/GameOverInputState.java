@@ -10,6 +10,11 @@ import main.input.InputState;
  *    mục 0: offline "Đấu lại"  | online "Ready" (xin rematch)
  *    mục 1: offline "Về menu"  | online "Back"  (rời phòng)
  * </pre>
+ * <pre>
+ *  Mục lục hàm
+ *
+ *    onKeyPressed  chọn và xác nhận mục trên màn kết quả
+ * </pre>
  */
 public class GameOverInputState implements InputState {
 

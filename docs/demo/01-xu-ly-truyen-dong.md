@@ -81,15 +81,15 @@ sendto(7, "\252\17\0\0\0\0\0\0", 8, MSG_NOSIGNAL, NULL, 0) = 8   <- đủ 8 byte
 
 | Chức năng | Vị trí |
 |---|---|
-| Đọc socket vào bộ đệm `rbuf` | [`net_tcp.c:45`](../../server/src/net_tcp.c#L45) `tcp_conn_read()` |
-| Cắt từng frame ra khỏi `rbuf` | [`net_tcp.c:69`](../../server/src/net_tcp.c#L69) `tcp_conn_pop_frame()` |
-| Xếp frame gửi vào `wbuf` | [`net_tcp.c:94`](../../server/src/net_tcp.c#L94) `tcp_conn_queue_frame()` |
-| Gửi `wbuf` đến khi hết hoặc socket đầy | [`net_tcp.c:117`](../../server/src/net_tcp.c#L117) `tcp_conn_flush()` |
-| Phía client: đọc đúng số byte | [`TcpClient.java:51`](../../client/src/net/TcpClient.java#L51) `readLoop()` |
+| Đọc socket vào bộ đệm `rbuf` | [`net_tcp.c:54`](../../server/src/net_tcp.c#L54) `tcp_conn_read()` |
+| Cắt từng frame ra khỏi `rbuf` | [`net_tcp.c:78`](../../server/src/net_tcp.c#L78) `tcp_conn_pop_frame()` |
+| Xếp frame gửi vào `wbuf` | [`net_tcp.c:103`](../../server/src/net_tcp.c#L103) `tcp_conn_queue_frame()` |
+| Gửi `wbuf` đến khi hết hoặc socket đầy | [`net_tcp.c:126`](../../server/src/net_tcp.c#L126) `tcp_conn_flush()` |
+| Phía client: đọc đúng số byte | [`TcpClient.java:62`](../../client/src/net/TcpClient.java#L62) `readLoop()` |
 
 Đoạn quan trọng nhất:
 
-[`net_tcp.c:69`](../../server/src/net_tcp.c#L69-L91)
+[`net_tcp.c:78`](../../server/src/net_tcp.c#L78-L100)
 
 ```c
 int tcp_conn_pop_frame(tcp_conn_t *conn, tcp_header_t *hdr_out,

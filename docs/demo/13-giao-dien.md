@@ -53,18 +53,18 @@ Giao diện thấy được bằng mắt; phần cần chứng minh thêm là n�
 
 | Chức năng | Vị trí |
 |---|---|
-| Tạo cửa sổ, nối các màn hình | [`Main.java:50`](../../client/src/main/Main.java#L50) `main()` |
+| Tạo cửa sổ, nối các màn hình | [`Main.java:94`](../../client/src/main/Main.java#L94) `main()` |
 | Màn đăng nhập | [`LoginPanel.java`](../../client/src/ui/LoginPanel.java) |
 | Sảnh | [`LobbyPanel.java`](../../client/src/ui/LobbyPanel.java) |
 | Phòng chờ | [`WaitingRoomPanel.java`](../../client/src/ui/WaitingRoomPanel.java) |
-| Vòng lặp game | [`GamePanel.java:288`](../../client/src/main/GamePanel.java#L288) `run()` |
-| Vẽ vào ảnh đệm | [`GamePanel.java:362`](../../client/src/main/GamePanel.java#L362) `drawToTempScreen()` |
-| Thanh máu, đồng hồ, ping | [`UI.java:90`](../../client/src/main/UI.java#L90) `drawOnlineHud()`, [`UI.java:128`](../../client/src/main/UI.java#L128) `drawFighterBars()` |
-| Màn kết quả | [`UI.java:253`](../../client/src/main/UI.java#L253) `drawGameOverScreen()` |
-| Hoạt ảnh nhân vật | [`Fighter.java:380`](../../client/src/entity/Fighter.java#L380) `draw()` |
-| Bản đồ ô vuông | [`TileManager.java:166`](../../client/src/tile/TileManager.java#L166) `draw()` |
+| Vòng lặp game | [`GamePanel.java:331`](../../client/src/main/GamePanel.java#L331) `run()` |
+| Vẽ vào ảnh đệm | [`GamePanel.java:405`](../../client/src/main/GamePanel.java#L405) `drawToTempScreen()` |
+| Thanh máu, đồng hồ, ping | [`UI.java:106`](../../client/src/main/UI.java#L106) `drawOnlineHud()`, [`UI.java:144`](../../client/src/main/UI.java#L144) `drawFighterBars()` |
+| Màn kết quả | [`UI.java:269`](../../client/src/main/UI.java#L269) `drawGameOverScreen()` |
+| Hoạt ảnh nhân vật | [`Fighter.java:411`](../../client/src/entity/Fighter.java#L411) `draw()` |
+| Bản đồ ô vuông | [`TileManager.java:176`](../../client/src/tile/TileManager.java#L176) `draw()` |
 
-[`GamePanel.java:288`](../../client/src/main/GamePanel.java#L288-L313)
+[`GamePanel.java:331`](../../client/src/main/GamePanel.java#L331-L356)
 
 ```java
 public void run() {

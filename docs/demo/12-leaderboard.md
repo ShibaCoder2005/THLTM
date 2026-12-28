@@ -85,13 +85,13 @@ QUERY PLAN
 
 | Chức năng | Vị trí |
 |---|---|
-| Truy vấn Top 10 | [`elo.c:115`](../../server/src/elo.c#L115) `elo_db_get_leaderboard()` |
-| Nhận `0x33`, trả `0x34` | [`main.c:341`](../../server/src/main.c#L341) `dispatch_tcp_frame()`, nhánh `OP_TCP_LEADERBOARD_REQ` |
-| Giải mã | [`PacketCodec.java:201`](../../client/src/net/PacketCodec.java#L201) `decodeLeaderboard()` |
+| Truy vấn Top 10 | [`elo.c:127`](../../server/src/elo.c#L127) `elo_db_get_leaderboard()` |
+| Nhận `0x33`, trả `0x34` | [`main.c:373`](../../server/src/main.c#L373) `dispatch_tcp_frame()`, nhánh `OP_TCP_LEADERBOARD_REQ` |
+| Giải mã | [`PacketCodec.java:237`](../../client/src/net/PacketCodec.java#L237) `decodeLeaderboard()` |
 | Hộp thoại | [`LeaderboardDialog.java`](../../client/src/ui/LeaderboardDialog.java) |
-| Bậc hạng | [`Protocol.java:166`](../../client/src/net/Protocol.java#L166) `rankTier()` |
+| Bậc hạng | [`Protocol.java:178`](../../client/src/net/Protocol.java#L178) `rankTier()` |
 
-[`elo.c:115`](../../server/src/elo.c#L115-L139)
+[`elo.c:127`](../../server/src/elo.c#L127-L151)
 
 ```c
 int elo_db_get_leaderboard(sqlite3 *db, tcp_leaderboard_entry_t *out_net,
@@ -121,7 +121,7 @@ int elo_db_get_leaderboard(sqlite3 *db, tcp_leaderboard_entry_t *out_net,
 }
 ```
 
-[`Protocol.java:166`](../../client/src/net/Protocol.java#L166-L183)
+[`Protocol.java:178`](../../client/src/net/Protocol.java#L178-L195)
 
 ```java
 public static String rankTier(int elo) {

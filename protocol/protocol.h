@@ -27,6 +27,8 @@
  *
  * Mục lục:  [1] Hằng số mạng   [2] Hằng số gameplay   [3] Mã trạng thái
  *           [4] Opcode         [5] Cấu trúc gói tin   + kiểm tra kích thước
+ *
+ * Không có hàm: file chỉ gồm hằng số và cấu trúc gói tin (xem mục lục ở trên).
  */
 
 #include <stdint.h>

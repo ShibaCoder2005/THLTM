@@ -17,6 +17,12 @@
  *    │ created_at           │              │ p1_elo_delta, p2_elo_delta    │
  *    └──────────────────────┘              │ played_at                     │
  *                                          └───────────────────────────────┘
+ *
+ * Hàm khai báo (cài đặt ở db.c)
+ *
+ *   db_open           mở file SQLite, tạo bảng nếu chưa có
+ *   db_register_user  thêm tài khoản mới, báo lỗi nếu trùng tên
+ *   db_login_user     so khớp username và hash, trả hồ sơ người chơi
  */
 
 #include <sqlite3.h>

@@ -11,6 +11,17 @@
  *
  *   Ví dụ 1000 gặp 1000:  E1 = 0.5  →  thắng +16 (1016), thua -16 (984), hoà 0.
  *   Thắng người mạnh hơn được nhiều điểm hơn.
+ *
+ * Hàm khai báo (cài đặt ở elo.c)
+ *
+ *   Công thức
+ *     elo_expected_score      xác suất thắng lý thuyết của một bên
+ *     elo_calculate           tính Elo mới và mức tăng giảm của cả hai
+ *     elo_pack_update         đóng gói ELO_UPDATE (big-endian)
+ *
+ *   SQLite
+ *     elo_db_record_match     ghi trận và cập nhật Elo hai người trong một transaction
+ *     elo_db_get_leaderboard  lấy Top N cho bảng xếp hạng
  */
 
 #include <sqlite3.h>

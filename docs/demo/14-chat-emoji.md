@@ -70,14 +70,14 @@ sudo tcpdump -i any -nn -X 'tcp port 5500 or (udp port 5501 and udp[9] = 0x45)'
 
 | Chức năng | Vị trí |
 |---|---|
-| Xử lý chat trên server | [`main.c:278`](../../server/src/main.c#L278) `handle_chat_msg()` |
-| Lưu và phát lại 30 tin | [`auth.c:159`](../../server/src/auth.c#L159) `lobby_chat_push()`, [`auth.c:173`](../../server/src/auth.c#L173) `lobby_chat_replay()` |
-| Đóng gói chat 290 byte | [`PacketCodec.java:219`](../../client/src/net/PacketCodec.java#L219) `encodeChatMsg()` |
-| Gửi emote | [`UdpClient.java:93`](../../client/src/net/UdpClient.java#L93) `queueEmote()` |
-| Nhận emote trên server | [`game_session.c:200`](../../server/src/game_session.c#L200) `apply_emote()` |
-| Vẽ bong bóng | [`Fighter.java:413`](../../client/src/entity/Fighter.java#L413) `drawEmoteBox()` |
+| Xử lý chat trên server | [`main.c:310`](../../server/src/main.c#L310) `handle_chat_msg()` |
+| Lưu và phát lại 30 tin | [`auth.c:179`](../../server/src/auth.c#L179) `lobby_chat_push()`, [`auth.c:193`](../../server/src/auth.c#L193) `lobby_chat_replay()` |
+| Đóng gói chat 290 byte | [`PacketCodec.java:255`](../../client/src/net/PacketCodec.java#L255) `encodeChatMsg()` |
+| Gửi emote | [`UdpClient.java:108`](../../client/src/net/UdpClient.java#L108) `queueEmote()` |
+| Nhận emote trên server | [`game_session.c:230`](../../server/src/game_session.c#L230) `apply_emote()` |
+| Vẽ bong bóng | [`Fighter.java:444`](../../client/src/entity/Fighter.java#L444) `drawEmoteBox()` |
 
-[`main.c:278`](../../server/src/main.c#L278-L317)
+[`main.c:310`](../../server/src/main.c#L310-L349)
 
 ```c
 static void handle_chat_msg(server_ctx_t *ctx, client_session_t *s,
@@ -122,7 +122,7 @@ static void handle_chat_msg(server_ctx_t *ctx, client_session_t *s,
 }
 ```
 
-[`UdpClient.java:93`](../../client/src/net/UdpClient.java#L93-L98)
+[`UdpClient.java:108`](../../client/src/net/UdpClient.java#L108-L113)
 
 ```java
 public synchronized void queueEmote(int emoteId) {

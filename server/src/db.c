@@ -6,6 +6,13 @@
  *              valid_credentials ─▶ câu lệnh có tham số "?" (chống SQL injection)
  *
  * Sơ đồ bảng: xem db.h.
+ *
+ * Mục lục hàm   (+ file khác gọi được, - chỉ dùng trong file này)
+ *
+ *   - valid_credentials  kiểm tra dạng username và hash trước khi đụng tới CSDL
+ *   + db_open            mở file SQLite, tạo bảng nếu chưa có
+ *   + db_register_user   thêm tài khoản mới, báo lỗi nếu trùng tên
+ *   + db_login_user      so khớp username và hash, trả hồ sơ người chơi
  */
 
 #include "db.h"

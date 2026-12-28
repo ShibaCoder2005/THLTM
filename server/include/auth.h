@@ -10,6 +10,25 @@
  *
  *   - Tối đa MAX_ONLINE_USERS = 64 kết nối cùng lúc (mảng tĩnh, không malloc).
  *   - 1 tài khoản chỉ đăng nhập được ở 1 kết nối (STATUS_ERR_ALREADY_ON).
+ *
+ * Hàm khai báo (cài đặt ở auth.c)
+ *
+ *   Bảng phiên
+ *     sess_mgr_init         xoá trắng bảng 64 phiên khi khởi động
+ *     sess_mgr_free_all     đóng mọi phiên khi tắt server
+ *     sess_add              cấp ô phiên cho kết nối mới; đầy thì trả NULL
+ *     sess_remove           đóng fd và trả lại ô phiên
+ *     sess_find_by_fd       tìm phiên theo socket vừa có sự kiện
+ *     sess_find_by_user     tìm phiên theo user_id (gửi tin, chặn đăng nhập đúp)
+ *
+ *   Tài khoản
+ *     auth_handle_register  xử lý đăng ký, trả mã STATUS_*
+ *     auth_handle_login     xử lý đăng nhập, chuyển phiên sang IN_LOBBY
+ *     auth_handle_logout    đưa phiên về UNAUTH, vẫn giữ kết nối TCP
+ *
+ *   Lịch sử chat sảnh
+ *     lobby_chat_push       lưu một tin vào vòng đệm 30 tin
+ *     lobby_chat_replay     phát lại các tin cũ cho người vừa vào sảnh
  */
 
 #include <stddef.h>

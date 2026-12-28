@@ -11,6 +11,12 @@ import entity.role.RenderableEntity;
 /**
  * Gom đấu sĩ và đạn rồi xếp theo toạ độ y: vật đứng thấp hơn vẽ sau,
  * nên che vật đứng phía trên (tạo cảm giác chiều sâu).
+ * <pre>
+ *  Mục lục hàm   (+ file khác gọi được, - chỉ dùng trong file này)
+ *
+ *    + collect         gom đấu sĩ và đạn, xếp theo thứ tự vẽ
+ *    - addMapEntities  thêm các vật thể của bản đồ hiện tại vào danh sách
+ * </pre>
  */
 public class EntityRenderCollector {
 

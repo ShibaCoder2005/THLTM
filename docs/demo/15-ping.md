@@ -75,15 +75,15 @@ Jitter: 0.117 ms
 
 | Chức năng | Vị trí |
 |---|---|
-| Client gửi PING mỗi 1000 ms | [`UdpClient.java:107`](../../client/src/net/UdpClient.java#L107) `tickSend()` |
-| Đóng gói | [`PacketCodec.java:291`](../../client/src/net/PacketCodec.java#L291) `encodeUdpPing()` |
-| Server trả PONG | [`main.c:583`](../../server/src/main.c#L583) `drain_udp()` |
-| Client tính RTT | [`UdpClient.java:153`](../../client/src/net/UdpClient.java#L153) `recvLoop()` |
-| Hiện lên màn hình | [`UI.java:90`](../../client/src/main/UI.java#L90) `drawOnlineHud()` |
+| Client gửi PING mỗi 1000 ms | [`UdpClient.java:122`](../../client/src/net/UdpClient.java#L122) `tickSend()` |
+| Đóng gói | [`PacketCodec.java:327`](../../client/src/net/PacketCodec.java#L327) `encodeUdpPing()` |
+| Server trả PONG | [`main.c:615`](../../server/src/main.c#L615) `drain_udp()` |
+| Client tính RTT | [`UdpClient.java:168`](../../client/src/net/UdpClient.java#L168) `recvLoop()` |
+| Hiện lên màn hình | [`UI.java:106`](../../client/src/main/UI.java#L106) `drawOnlineHud()` |
 
 Phía server:
 
-[`main.c:607`](../../server/src/main.c#L607-L612)
+[`main.c:639`](../../server/src/main.c#L639-L644)
 
 ```c
 if (hdr.opcode == OP_UDP_PING && (size_t)n == UDP_HEADER_LEN + sizeof(udp_ping_pkt_t)) {
@@ -96,7 +96,7 @@ if (hdr.opcode == OP_UDP_PING && (size_t)n == UDP_HEADER_LEN + sizeof(udp_ping_p
 
 Phía client:
 
-[`UdpClient.java:173`](../../client/src/net/UdpClient.java#L173-L177)
+[`UdpClient.java:188`](../../client/src/net/UdpClient.java#L188-L192)
 
 ```java
 } else if (opcode == Protocol.OP_UDP_PONG && pkt.getLength() == Protocol.UDP_HEADER_LEN + 8) {

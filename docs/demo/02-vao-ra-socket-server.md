@@ -61,14 +61,14 @@ Tham số cuối của `epoll_wait` (16, 9, 8...) chính là số mili giây cò
 
 | Chức năng | Vị trí |
 |---|---|
-| Tạo socket non-blocking và bind | [`net_tcp.c:18`](../../server/src/net_tcp.c#L18) `net_bind()` |
-| Nhận kết nối mới | [`main.c:555`](../../server/src/main.c#L555) `accept_clients()` |
-| Bật/tắt `EPOLLOUT` theo nhu cầu | [`main.c:97`](../../server/src/main.c#L97) `sync_epoll_events()` |
-| Đọc hết gói UDP đang chờ | [`main.c:583`](../../server/src/main.c#L583) `drain_udp()` |
-| Tính mốc của tick thứ n | [`main.c:67`](../../server/src/main.c#L67) `tick_deadline_us()` |
-| Vòng lặp chính | [`main.c:667`](../../server/src/main.c#L667) `main()` mục `[9.4]` |
+| Tạo socket non-blocking và bind | [`net_tcp.c:27`](../../server/src/net_tcp.c#L27) `net_bind()` |
+| Nhận kết nối mới | [`main.c:587`](../../server/src/main.c#L587) `accept_clients()` |
+| Bật/tắt `EPOLLOUT` theo nhu cầu | [`main.c:129`](../../server/src/main.c#L129) `sync_epoll_events()` |
+| Đọc hết gói UDP đang chờ | [`main.c:615`](../../server/src/main.c#L615) `drain_udp()` |
+| Tính mốc của tick thứ n | [`main.c:99`](../../server/src/main.c#L99) `tick_deadline_us()` |
+| Vòng lặp chính | [`main.c:699`](../../server/src/main.c#L699) `main()` mục `[9.4]` |
 
-[`main.c:555`](../../server/src/main.c#L555-L575)
+[`main.c:587`](../../server/src/main.c#L587-L607)
 
 ```c
 static void accept_clients(server_ctx_t *ctx) {
@@ -94,7 +94,7 @@ static void accept_clients(server_ctx_t *ctx) {
 }
 ```
 
-[`main.c:97`](../../server/src/main.c#L97-L104)
+[`main.c:129`](../../server/src/main.c#L129-L136)
 
 ```c
 static void sync_epoll_events(server_ctx_t *ctx, client_session_t *s) {

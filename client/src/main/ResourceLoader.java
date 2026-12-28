@@ -9,6 +9,13 @@ import java.net.URL;
 /**
  * Tìm tài nguyên theo 2 bước.
  * <pre>   [1] classpath (khi đóng gói jar) ─▶ không có ─▶ [2] thư mục res/ cạnh chương trình</pre>
+ * <pre>
+ *  Mục lục hàm   (+ file khác gọi được, - chỉ dùng trong file này)
+ *
+ *    + getResourceAsStream  mở tài nguyên để đọc (ảnh, bản đồ, font)
+ *    + getResource          lấy địa chỉ URL của tài nguyên (âm thanh)
+ *    - toFallbackFile       đổi đường dẫn tài nguyên sang file trong res/
+ * </pre>
  */
 public class ResourceLoader {
     private static final String FALLBACK_ROOT = "res";

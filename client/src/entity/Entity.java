@@ -28,6 +28,18 @@ import main.GamePanel;
  *   (người chơi)       ├─ OBJ_Fireball          (trang bị)
  *                      └─ OBJ_Plasma
  * </pre>
+ * <pre>
+ *  Mục lục hàm
+ *
+ *    Entity                  tạo vật thể gắn với GamePanel
+ *    getScreenX, getScreenY  toạ độ trên màn hình
+ *    getSortY                giá trị y để xếp thứ tự vẽ
+ *    update                  cập nhật mỗi khung (lớp con viết lại)
+ *    inCamera                vật có nằm trong màn hình không
+ *    draw                    vẽ vật thể
+ *    setup                   nạp ảnh bắt buộc, in lỗi nếu đọc hỏng
+ *    setupOptional           nạp ảnh có thể thiếu, không báo lỗi
+ * </pre>
  */
 public class Entity implements UpdatableEntity, RenderableEntity {
     public GamePanel gp;

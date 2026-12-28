@@ -19,6 +19,24 @@ package net;
  * │ WorldSnapshot    │ world_snapshot_pkt_t    │ S→C   │
  * └──────────────────┴─────────────────────────┴───────┘
  * </pre>
+ * <pre>
+ *  Mục lục hàm   (+ file khác gọi được, - chỉ dùng trong file này)
+ *      - PacketModels      chặn tạo đối tượng (lớp chỉ chứa các record ở bảng trên)
+ *
+ *    record: chỉ chứa dữ liệu
+ *      + TcpFrame          một frame TCP đã tách
+ *      + LoginResp         hồ sơ người chơi
+ *      + RoomInfo          một dòng trong danh sách phòng
+ *      + RoomUpdate        trạng thái đầy đủ của phòng
+ *      + GameStart         thông tin vào trận
+ *      + GameOver          kết quả trận
+ *      + EloUpdate         thay đổi Elo
+ *      + LeaderboardEntry  một dòng bảng xếp hạng
+ *      + ChatMessage       một tin chat
+ *      + FighterState      trạng thái một đấu sĩ
+ *      + ProjectileState   trạng thái một viên đạn
+ *      + WorldSnapshot     toàn cảnh trận ở một tick
+ * </pre>
  */
 public final class PacketModels {
     private PacketModels() {

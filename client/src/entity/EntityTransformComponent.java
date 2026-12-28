@@ -3,6 +3,12 @@ package entity;
 /**
  * Đổi toạ độ bản đồ ─▶ toạ độ màn hình.
  * <pre>   screen = world - camera   (bản đồ vừa 1 màn hình nên camera = 0)</pre>
+ * <pre>
+ *  Mục lục hàm
+ *
+ *    getScreenX, getScreenY  đổi toạ độ bản đồ sang màn hình
+ *    inCamera                vật có nằm trong vùng nhìn không
+ * </pre>
  */
 class EntityTransformComponent {
 

@@ -74,15 +74,15 @@ Byte thứ 3 của header trả về là mã trạng thái: `05` = chưa đăng 
 
 | Chức năng | Vị trí |
 |---|---|
-| Xử lý đăng nhập | [`auth.c:106`](../../server/src/auth.c#L106) `auth_handle_login()` |
-| Kiểm tra tài khoản trong CSDL | [`db.c:98`](../../server/src/db.c#L98) `db_login_user()` |
-| Đăng xuất | [`auth.c:144`](../../server/src/auth.c#L144) `auth_handle_logout()` |
-| Thêm, xoá, tìm phiên | [`auth.c:42`](../../server/src/auth.c#L42) `sess_add()`, [`auth.c:59`](../../server/src/auth.c#L59) `sess_remove()`, [`auth.c:76`](../../server/src/auth.c#L76) `sess_find_by_user()` |
-| Chặn lệnh khi chưa đăng nhập | [`main.c:341`](../../server/src/main.c#L341) `dispatch_tcp_frame()` |
-| Dọn phiên khi đứt kết nối | [`main.c:249`](../../server/src/main.c#L249) `disconnect_client()` |
-| Client nhận kết quả | [`OnlineClientManager.java:221`](../../client/src/net/OnlineClientManager.java#L221) `handleTcpFrame()` |
+| Xử lý đăng nhập | [`auth.c:126`](../../server/src/auth.c#L126) `auth_handle_login()` |
+| Kiểm tra tài khoản trong CSDL | [`db.c:105`](../../server/src/db.c#L105) `db_login_user()` |
+| Đăng xuất | [`auth.c:164`](../../server/src/auth.c#L164) `auth_handle_logout()` |
+| Thêm, xoá, tìm phiên | [`auth.c:62`](../../server/src/auth.c#L62) `sess_add()`, [`auth.c:79`](../../server/src/auth.c#L79) `sess_remove()`, [`auth.c:96`](../../server/src/auth.c#L96) `sess_find_by_user()` |
+| Chặn lệnh khi chưa đăng nhập | [`main.c:373`](../../server/src/main.c#L373) `dispatch_tcp_frame()` |
+| Dọn phiên khi đứt kết nối | [`main.c:281`](../../server/src/main.c#L281) `disconnect_client()` |
+| Client nhận kết quả | [`OnlineClientManager.java:273`](../../client/src/net/OnlineClientManager.java#L273) `handleTcpFrame()` |
 
-[`auth.c:106`](../../server/src/auth.c#L106-L142)
+[`auth.c:126`](../../server/src/auth.c#L126-L162)
 
 ```c
 uint8_t auth_handle_login(session_manager_t *sm, sqlite3 *db, client_session_t *s,
@@ -126,7 +126,7 @@ uint8_t auth_handle_login(session_manager_t *sm, sqlite3 *db, client_session_t *
 
 Cửa kiểm soát chung cho mọi lệnh còn lại:
 
-[`main.c:381`](../../server/src/main.c#L381-L385)
+[`main.c:413`](../../server/src/main.c#L413-L417)
 
 ```c
 /* Các lệnh bên dưới yêu cầu đã đăng nhập */

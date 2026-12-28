@@ -33,6 +33,18 @@ import net.Protocol;
  * │                [San sang]     [Roi phong]                        │
  * └──────────────────────────────────────────────────────────────────┘
  * </pre>
+ * <pre>
+ *  Mục lục hàm
+ *      WaitingRoomPanel  dựng phòng chờ, gắn sự kiện nút
+ *      updateRoom        hiện hai người chơi, Ready, bản đồ, chế độ
+ *      clearChat         xoá khung chat
+ *      appendChat        thêm một tin vào khung chat
+ *
+ *    interface Actions (Main cài đặt)
+ *      onToggleReady     bấm sẵn sàng hoặc huỷ
+ *      onLeaveRoom       bấm rời phòng
+ *      onSendRoomChat    gửi chat
+ * </pre>
  */
 public class WaitingRoomPanel extends JPanel {
     public interface Actions {

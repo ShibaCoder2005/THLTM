@@ -9,6 +9,32 @@
  *    │ p1 (host) ready?  token[0]                             │
  *    │ p2 (guest) ready? token[1]      has_p2                 │
  *    └────────────────────────────────────────────────────────┘
+ *
+ * Mục lục hàm   (+ file khác gọi được, - chỉ dùng trong file này)
+ *
+ *   Kiểm tra dữ liệu
+ *     - is_valid_map         mã bản đồ có hợp lệ không
+ *     - is_valid_mode        cờ chế độ có hợp lệ không
+ *     + room_validate_name   tên phòng có hợp lệ không
+ *
+ *   Vòng đời phòng
+ *     + room_mgr_init        xoá trắng danh sách 20 phòng
+ *     - reset_ready          bỏ Ready, huỷ token, đưa phòng về trạng thái chờ
+ *     + room_create          tạo phòng, người tạo làm host (P1)
+ *     + room_join            vào phòng làm P2
+ *     + room_leave           rời phòng: xoá phòng hoặc chuyển host
+ *     + room_set_ready       đổi cờ Ready; đủ hai người thì bắt đầu trận
+ *     + room_end_battle      hết trận, đưa phòng về trạng thái chờ đấu lại
+ *     + room_set_player_elo  cập nhật Elo mới vào thông tin phòng
+ *
+ *   Đóng gói gửi đi
+ *     - fill_game_start      điền gói GAME_START cho một người
+ *     + room_serialize_list  đóng gói danh sách phòng
+ *     + room_build_update    đóng gói trạng thái một phòng
+ *
+ *   Tìm kiếm
+ *     + room_find_by_id      tìm phòng theo mã phòng
+ *     + room_find_by_user    tìm phòng mà một người đang ở
  */
 
 #include "room.h"

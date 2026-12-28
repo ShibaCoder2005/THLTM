@@ -22,6 +22,16 @@ import javax.sound.sampled.FloatControl;
  * </pre>
  * Máy không có thiết bị âm thanh (hay gặp trong WSL) thì clip và fc là null:
  * các hàm dưới đây bỏ qua, game chạy tiếp không tiếng.
+ * <pre>
+ *  Mục lục hàm
+ *
+ *    Sound        lập bảng chỉ số và file âm thanh
+ *    setFile      mở một file; máy không có âm thanh thì bỏ qua
+ *    play         phát một lần
+ *    loop         phát lặp lại
+ *    stop         dừng phát
+ *    checkVolume  đổi mức 0..5 sang decibel
+ * </pre>
  */
 public class Sound {
     Clip clip;

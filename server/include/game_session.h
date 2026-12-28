@@ -23,6 +23,25 @@
  *   Gameplay: HP 80, tốc độ 5 px/tick, kiếm 4, Fireball 6, Plasma 12, hồi chiêu 40 tick,
  *   đỡ đòn chặn sát thương, emote hiện 120 tick (2 giây).
  *   Vùng chém thực tế trên server là 16x30 (lên/xuống) hoặc 30x16 (trái/phải).
+ *
+ * Hàm khai báo (cài đặt ở game_session.c)
+ *
+ *   Quản lý trận
+ *     battle_mgr_init       xoá trắng danh sách trận
+ *     battle_start          tạo trận từ một phòng đã đủ Ready
+ *     battle_remove         giải phóng ô trận
+ *     battle_find_by_token  từ token suy ra trận và người chơi
+ *     battle_find_by_user   tìm trận mà một người đang đấu
+ *
+ *   Gói UDP
+ *     battle_handle_udp     nhận HANDSHAKE, INPUT, EMOTE...; lọc token và seq cũ
+ *
+ *   Tick
+ *     battle_tick           chạy một nhịp trận đấu và xét kết thúc
+ *     battle_forfeit_user   xử thua ngay (đầu hàng, rời phòng, đứt TCP)
+ *
+ *   Đóng gói snapshot
+ *     battle_pack_snapshot  đóng gói toàn bộ trận thành 64 byte
  */
 
 #include <netinet/in.h>

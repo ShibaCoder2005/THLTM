@@ -7,6 +7,18 @@ package net;
  *                 (không có kiểm tra tự động; lệch nhau sẽ chỉ lộ ra khi chạy)
  * </pre>
  * Mọi số nhiều byte trên dây là BIG-ENDIAN.
+ * <pre>
+ *  Mục lục hàm   (+ file khác gọi được, - chỉ dùng trong file này)
+ *
+ *    - Protocol           chặn tạo đối tượng (lớp chỉ có hằng số và hàm static)
+ *    + directionToString  mã hướng sang chữ
+ *    + rankTier           Elo sang tên hạng
+ *    + emoteText          mã biểu cảm sang chữ
+ *    + statusMessage      mã STATUS_* sang câu thông báo
+ *    + endReasonText      lý do kết thúc trận sang chữ
+ *    + modeSummary        cờ chế độ sang chữ
+ *    + mapName            mã bản đồ sang tên
+ * </pre>
  */
 public final class Protocol {
     private Protocol() {
