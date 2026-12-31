@@ -77,7 +77,13 @@
 #define UDP_TIMEOUT_MS          3000u  /* Im lặng UDP > 3s -> Disconnect */
 
 /* Server chấp nhận OP_UDP_HEARTBEAT; client hiện chưa gửi (INPUT 60Hz đã giữ kết nối). */
-#define HEARTBEAT_INTERVAL_MS   500u
+#define HEARTBEAT_INTERVAL_MS      500u
+
+/* LAN UDP Broadcast Discovery (B2) */
+#define DISCOVERY_PORT_DEFAULT     5502u
+#define DISCOVERY_VERSION          1u
+#define DISCOVERY_SERVER_NAME_LEN  36u
+#define DISCOVERY_FLAG_TLS         (1u << 0)
 
 /* ============================================================
  * 2. HẰNG SỐ GAMEPLAY (khớp với BKPvP Arena)
@@ -536,6 +542,25 @@ typedef struct {
     uint64_t client_send_ms; /* Mốc thời gian đơn điệu phía client (big-endian) */
 } udp_ping_pkt_t;
 
+/* C -> Broadcast 255.255.255.255:5502 (8 byte) */
+typedef struct {
+    char     magic[4];       /* "BKPV" */
+    uint16_t version;        /* DISCOVERY_VERSION (BE16) */
+    uint16_t reserved;
+} lan_discover_req_t;
+
+/* S -> C Unicast (48 byte) */
+typedef struct {
+    char     magic[4];       /* "BKPR" */
+    uint16_t tcp_port;       /* BE16 */
+    uint16_t udp_port;       /* BE16 */
+    uint8_t  online_count;
+    uint8_t  room_count;
+    uint8_t  flags;          /* DISCOVERY_FLAG_* */
+    uint8_t  reserved;
+    char     server_name[DISCOVERY_SERVER_NAME_LEN];
+} lan_discover_resp_t;
+
 #pragma pack(pop)
 
 /*
@@ -560,5 +585,7 @@ PROTO_STATIC_ASSERT(sizeof(projectile_state_t) == 8,   proj_state_8);
 PROTO_STATIC_ASSERT(sizeof(world_snapshot_pkt_t) == 64, snapshot_pkt_64);
 PROTO_STATIC_ASSERT(sizeof(udp_emote_pkt_t) == 1,      udp_emote_1);
 PROTO_STATIC_ASSERT(sizeof(udp_ping_pkt_t) == 8,       udp_ping_8);
+PROTO_STATIC_ASSERT(sizeof(lan_discover_req_t) == 8,   lan_disc_req_8);
+PROTO_STATIC_ASSERT(sizeof(lan_discover_resp_t) == 48, lan_disc_resp_48);
 
 #endif /* THLTM_PROTOCOL_H */

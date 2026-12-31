@@ -105,8 +105,11 @@ typedef struct {
     int               epoll_fd;
     int               listen_fd;
     int               udp_fd;
+    int               disc_fd;
+    uint16_t          tcp_port;
     uint16_t          udp_port;
     uint8_t           countdown_sec;
+    const char       *server_name;
     sqlite3          *db;
     session_manager_t sm;
     room_manager_t    rm;
@@ -648,6 +651,57 @@ static void drain_udp(server_ctx_t *ctx, uint64_t now_ms) {
     }
 }
 
+/* Đọc gói LAN UDP Broadcast Discovery ("BKPV", 8B) và trả unicast ("BKPR", 48B) */
+static void drain_discovery(server_ctx_t *ctx) {
+    uint8_t buf[128];
+    struct sockaddr_in src;
+
+    for (;;) {
+        socklen_t slen = sizeof(src);
+        ssize_t n = recvfrom(ctx->disc_fd, buf, sizeof(buf), 0,
+                             (struct sockaddr *)&src, &slen);
+        lan_discover_req_t req;
+        lan_discover_resp_t resp;
+        size_t i;
+        uint8_t online_count = 0;
+        uint8_t room_count = 0;
+
+        if (n < 0) {
+            break;
+        }
+        if (n != (ssize_t)sizeof(req)) {
+            continue;
+        }
+        memcpy(&req, buf, sizeof(req));
+        if (memcmp(req.magic, "BKPV", 4) != 0 || ntohs(req.version) != DISCOVERY_VERSION) {
+            continue;
+        }
+
+        for (i = 0; i < MAX_ONLINE_USERS; i++) {
+            if (ctx->sm.slots[i].active && ctx->sm.slots[i].state != SESS_UNAUTH) {
+                online_count++;
+            }
+        }
+        for (i = 0; i < MAX_ROOMS; i++) {
+            if (ctx->rm.rooms[i].active) {
+                room_count++;
+            }
+        }
+
+        memset(&resp, 0, sizeof(resp));
+        memcpy(resp.magic, "BKPR", 4);
+        resp.tcp_port = htons(ctx->tcp_port);
+        resp.udp_port = htons(ctx->udp_port);
+        resp.online_count = online_count;
+        resp.room_count = room_count;
+        resp.flags = 0u;
+        util_copy_str(resp.server_name, sizeof(resp.server_name), ctx->server_name);
+
+        sendto(ctx->disc_fd, &resp, sizeof(resp), 0,
+               (const struct sockaddr *)&src, slen);
+    }
+}
+
 /* ══════════════════════════════════════════════════════════════════════════
  *  [8] NHỊP 60HZ
  * ══════════════════════════════════════════════════════════════════════════ */
@@ -693,12 +747,15 @@ static void tick_all_battles(server_ctx_t *ctx, uint64_t now_ms) {
 /*
  * Tham số dòng lệnh
  *
- *    --tcp-port N    (5500)          --db PATH     (data/bkpvp.db)
- *    --udp-port N    (5501)          --countdown S (3, nhận 0..10)
+ *    --tcp-port N        (5500)            --db PATH       (data/bkpvp.db)
+ *    --udp-port N        (5501)            --countdown S   (3, nhận 0..10)
+ *    --discovery-port N  (5502, 0 = tắt)   --server-name S (BKPvP-Arena-LAN)
  */
 int main(int argc, char **argv) {
     uint16_t tcp_port = TCP_PORT_DEFAULT;
     uint16_t udp_port = UDP_PORT_DEFAULT;
+    uint16_t disc_port = DISCOVERY_PORT_DEFAULT;
+    const char *server_name = "BKPvP-Arena-LAN";
     const char *db_path = "data/bkpvp.db";
     uint8_t countdown_sec = ROOM_DEFAULT_COUNTDOWN;
     int i;
@@ -716,6 +773,10 @@ int main(int argc, char **argv) {
             tcp_port = (uint16_t)atoi(argv[++i]);
         } else if (strcmp(argv[i], "--udp-port") == 0 && i + 1 < argc) {
             udp_port = (uint16_t)atoi(argv[++i]);
+        } else if (strcmp(argv[i], "--discovery-port") == 0 && i + 1 < argc) {
+            disc_port = (uint16_t)atoi(argv[++i]);
+        } else if (strcmp(argv[i], "--server-name") == 0 && i + 1 < argc) {
+            server_name = argv[++i];
         } else if (strcmp(argv[i], "--db") == 0 && i + 1 < argc) {
             db_path = argv[++i];
         } else if (strcmp(argv[i], "--countdown") == 0 && i + 1 < argc) {
@@ -729,8 +790,11 @@ int main(int argc, char **argv) {
     signal(SIGINT, on_signal);
     signal(SIGTERM, on_signal);
 
+    ctx.disc_fd = -1;
+    ctx.tcp_port = tcp_port;
     ctx.udp_port = udp_port;
     ctx.countdown_sec = countdown_sec;
+    ctx.server_name = server_name;
 
     sess_mgr_init(&ctx.sm);
     room_mgr_init(&ctx.rm);
@@ -759,8 +823,22 @@ int main(int argc, char **argv) {
     ev.data.fd = ctx.udp_fd;
     epoll_ctl(ctx.epoll_fd, EPOLL_CTL_ADD, ctx.udp_fd, &ev);
 
-    printf("BKPvP Arena Server listening (TCP:%u, UDP:%u, countdown=%us)\n",
-           (unsigned)tcp_port, (unsigned)udp_port, (unsigned)countdown_sec);
+    if (disc_port > 0) {
+        ctx.disc_fd = net_bind(SOCK_DGRAM, disc_port);
+        if (ctx.disc_fd >= 0) {
+            int bcast = 1;
+            setsockopt(ctx.disc_fd, SOL_SOCKET, SO_BROADCAST, &bcast, sizeof(bcast));
+            ev.data.fd = ctx.disc_fd;
+            epoll_ctl(ctx.epoll_fd, EPOLL_CTL_ADD, ctx.disc_fd, &ev);
+        } else {
+            fprintf(stderr, "Warning: discovery port %u unavailable; LAN discovery disabled\n",
+                    (unsigned)disc_port);
+        }
+    }
+
+    printf("BKPvP Arena Server listening (TCP:%u, UDP:%u, DISC:%u, countdown=%us)\n",
+           (unsigned)tcp_port, (unsigned)udp_port,
+           (unsigned)(ctx.disc_fd >= 0 ? disc_port : 0), (unsigned)countdown_sec);
     fflush(stdout);
 
     tick_epoch_us = util_now_us();
@@ -796,6 +874,10 @@ int main(int argc, char **argv) {
             }
             if (fd == ctx.udp_fd) {
                 drain_udp(&ctx, now_ms);
+                continue;
+            }
+            if (ctx.disc_fd >= 0 && fd == ctx.disc_fd) {
+                drain_discovery(&ctx);
                 continue;
             }
 
@@ -859,6 +941,9 @@ int main(int argc, char **argv) {
 
     /* ---- [9.5] dọn dẹp khi nhận tín hiệu dừng ---- */
     sess_mgr_free_all(&ctx.sm);
+    if (ctx.disc_fd >= 0) {
+        close(ctx.disc_fd);
+    }
     close(ctx.listen_fd);
     close(ctx.udp_fd);
     close(ctx.epoll_fd);

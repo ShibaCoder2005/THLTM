@@ -7,14 +7,20 @@ import java.awt.GridBagConstraints;
 import java.awt.GridBagLayout;
 import java.awt.Insets;
 
+import java.util.List;
+
 import javax.swing.BorderFactory;
 import javax.swing.JButton;
 import javax.swing.JLabel;
+import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.JPasswordField;
 import javax.swing.JTextField;
 import javax.swing.SwingConstants;
+import javax.swing.SwingUtilities;
 
+import net.LanDiscoveryClient;
+import net.LanDiscoveryClient.DiscoveredServer;
 import net.Protocol;
 
 /**
@@ -77,7 +83,13 @@ public class LoginPanel extends JPanel {
         g.insets = new Insets(6, 8, 6, 8);
         g.fill = GridBagConstraints.HORIZONTAL;
 
-        addRow(card, g, 0, "Server IP:", hostField);
+        JPanel hostRow = new JPanel(new BorderLayout(6, 0));
+        hostRow.setOpaque(false);
+        hostRow.add(hostField, BorderLayout.CENTER);
+        JButton findLanBtn = new JButton("Tim LAN");
+        hostRow.add(findLanBtn, BorderLayout.EAST);
+
+        addRow(card, g, 0, "Server IP:", hostRow);
         addRow(card, g, 1, "TCP Port:", portField);
         addRow(card, g, 2, "Tai khoan:", userField);
         addRow(card, g, 3, "Mat khau:", passField);
@@ -116,6 +128,50 @@ public class LoginPanel extends JPanel {
                     userField.getText().trim(), new String(passField.getPassword()));
         });
         offlineBtn.addActionListener(e -> actions.onPlayOffline());
+        findLanBtn.addActionListener(e -> {
+            findLanBtn.setEnabled(false);
+            setStatus(true, "Dang quet server trong mang LAN...");
+            Thread t = new Thread(() -> {
+                try {
+                    List<DiscoveredServer> servers = LanDiscoveryClient.discover(
+                            Protocol.DISCOVERY_PORT_DEFAULT, 800);
+                    SwingUtilities.invokeLater(() -> {
+                        findLanBtn.setEnabled(true);
+                        if (servers.isEmpty()) {
+                            setStatus(false, "Khong tim thay server trong LAN - vui long nhap IP thu cong");
+                        } else if (servers.size() == 1) {
+                            DiscoveredServer srv = servers.get(0);
+                            hostField.setText(srv.host());
+                            portField.setText(String.valueOf(srv.tcpPort()));
+                            setStatus(true, "Da tim thay: " + srv);
+                        } else {
+                            DiscoveredServer picked = (DiscoveredServer) JOptionPane.showInputDialog(
+                                    LoginPanel.this,
+                                    "Chon server trong mang LAN:",
+                                    "Tim thay nhieu server",
+                                    JOptionPane.PLAIN_MESSAGE,
+                                    null,
+                                    servers.toArray(),
+                                    servers.get(0));
+                            if (picked != null) {
+                                hostField.setText(picked.host());
+                                portField.setText(String.valueOf(picked.tcpPort()));
+                                setStatus(true, "Da chon: " + picked);
+                            } else {
+                                setStatus(true, " ");
+                            }
+                        }
+                    });
+                } catch (Exception ex) {
+                    SwingUtilities.invokeLater(() -> {
+                        findLanBtn.setEnabled(true);
+                        setStatus(false, "Loi quet LAN: " + ex.getMessage());
+                    });
+                }
+            }, "bkpvp-lan-discovery");
+            t.setDaemon(true);
+            t.start();
+        });
     }
 
     private void addRow(JPanel panel, GridBagConstraints g, int row, String label, java.awt.Component field) {
