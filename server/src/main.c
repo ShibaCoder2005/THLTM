@@ -80,6 +80,7 @@
 #include "net_tcp.h"
 #include "net_udp.h"
 #include "protocol.h"
+#include "rate_limit.h"
 #include "room.h"
 #include "utils.h"
 
@@ -114,6 +115,7 @@ typedef struct {
     session_manager_t sm;
     room_manager_t    rm;
     battle_manager_t  bm;
+    rate_limiter_t    rl;
 } server_ctx_t;
 
 /* Ctrl+C / SIGTERM đặt cờ = 0 để vòng lặp thoát và dọn dẹp tử tế */
@@ -296,6 +298,9 @@ static void disconnect_client(server_ctx_t *ctx, client_session_t *s) {
             send_room_update(ctx, left_room_id);
         }
     }
+    if (s->peer_ip_net != 0u) {
+        rate_on_tcp_disconnect(&ctx->rl, s->peer_ip_net);
+    }
     epoll_ctl(ctx->epoll_fd, EPOLL_CTL_DEL, s->fd, NULL);
     sess_remove(s);
 }
@@ -378,6 +383,19 @@ static void dispatch_tcp_frame(server_ctx_t *ctx, client_session_t *s,
                                const uint8_t *payload,
                                uint64_t now_ms) {
     uint8_t status;
+
+    if (!rate_is_exempt(&ctx->rl, s->peer_ip_net)) {
+        if (!tb_take(&s->frame_bucket, now_ms)) {
+            ctx->rl.total_tcp_rejected++;
+            queue_to_session(ctx, s, hdr->opcode, STATUS_ERR_RATE_LIMIT, NULL, 0);
+            return;
+        }
+        if (hdr->opcode == OP_TCP_CHAT_MSG && !tb_take(&s->chat_bucket, now_ms)) {
+            ctx->rl.total_tcp_rejected++;
+            queue_to_session(ctx, s, OP_TCP_CHAT_MSG, STATUS_ERR_RATE_LIMIT, NULL, 0);
+            return;
+        }
+    }
 
     if (hdr->opcode == OP_TCP_PING) {
         queue_to_session(ctx, s, OP_TCP_PONG, STATUS_OK, NULL, 0);
@@ -586,24 +604,45 @@ static void dispatch_tcp_frame(server_ctx_t *ctx, client_session_t *s,
  *  [7] NHẬN MẠNG
  * ══════════════════════════════════════════════════════════════════════════ */
 
-/* Nhận hết kết nối đang chờ (accept tới khi EAGAIN). Quá 64 phiên thì đóng ngay. */
-static void accept_clients(server_ctx_t *ctx) {
+/* Nhận hết kết nối đang chờ (accept tới khi EAGAIN). Quá 64 phiên hoặc quá max_per_ip thì đóng ngay. */
+static void accept_clients(server_ctx_t *ctx, uint64_t now_ms) {
+    struct sockaddr_in peer;
+    socklen_t plen;
     int cfd;
 
-    while ((cfd = accept4(ctx->listen_fd, NULL, NULL, SOCK_NONBLOCK)) >= 0) {
-        client_session_t *s = sess_add(&ctx->sm, cfd);
+    for (;;) {
+        client_session_t *s;
         struct epoll_event ev;
         int one = 1;
 
-        if (s == NULL) {
+        plen = sizeof(peer);
+        memset(&peer, 0, sizeof(peer));
+        cfd = accept4(ctx->listen_fd, (struct sockaddr *)&peer, &plen, SOCK_NONBLOCK);
+        if (cfd < 0) {
+            break;
+        }
+        if (!rate_on_tcp_connect(&ctx->rl, peer.sin_addr.s_addr, now_ms)) {
+            fprintf(stderr, "[RATE_LIMIT] rejected TCP connection from %s\n",
+                    inet_ntoa(peer.sin_addr));
             close(cfd);
             continue;
         }
+        s = sess_add(&ctx->sm, cfd);
+        if (s == NULL) {
+            rate_on_tcp_disconnect(&ctx->rl, peer.sin_addr.s_addr);
+            close(cfd);
+            continue;
+        }
+        s->peer_ip_net = peer.sin_addr.s_addr;
+        tb_init(&s->frame_bucket, ctx->rl.cfg.max_tcp_fps, ctx->rl.cfg.max_tcp_burst, now_ms);
+        tb_init(&s->chat_bucket, ctx->rl.cfg.max_chat_mps, ctx->rl.cfg.max_chat_burst, now_ms);
+
         setsockopt(cfd, IPPROTO_TCP, TCP_NODELAY, &one, sizeof(one));
         memset(&ev, 0, sizeof(ev));
         ev.data.fd = cfd;
         ev.events = EPOLLIN;
         if (epoll_ctl(ctx->epoll_fd, EPOLL_CTL_ADD, cfd, &ev) != 0) {
+            rate_on_tcp_disconnect(&ctx->rl, peer.sin_addr.s_addr);
             sess_remove(s);
         }
     }
@@ -631,6 +670,9 @@ static void drain_udp(server_ctx_t *ctx, uint64_t now_ms) {
         if (n < (ssize_t)UDP_HEADER_LEN) {
             continue;
         }
+        if (!rate_allow_udp(&ctx->rl, src.sin_addr.s_addr, now_ms)) {
+            continue;
+        }
 
         memcpy(&hdr, buf, UDP_HEADER_LEN);
         if (hdr.magic != (uint8_t)UDP_MAGIC) {
@@ -652,7 +694,7 @@ static void drain_udp(server_ctx_t *ctx, uint64_t now_ms) {
 }
 
 /* Đọc gói LAN UDP Broadcast Discovery ("BKPV", 8B) và trả unicast ("BKPR", 48B) */
-static void drain_discovery(server_ctx_t *ctx) {
+static void drain_discovery(server_ctx_t *ctx, uint64_t now_ms) {
     uint8_t buf[128];
     struct sockaddr_in src;
 
@@ -668,6 +710,9 @@ static void drain_discovery(server_ctx_t *ctx) {
 
         if (n < 0) {
             break;
+        }
+        if (!rate_allow_discovery(&ctx->rl, src.sin_addr.s_addr, now_ms)) {
+            continue;
         }
         if (n != (ssize_t)sizeof(req)) {
             continue;
@@ -747,9 +792,11 @@ static void tick_all_battles(server_ctx_t *ctx, uint64_t now_ms) {
 /*
  * Tham số dòng lệnh
  *
- *    --tcp-port N        (5500)            --db PATH       (data/bkpvp.db)
- *    --udp-port N        (5501)            --countdown S   (3, nhận 0..10)
- *    --discovery-port N  (5502, 0 = tắt)   --server-name S (BKPvP-Arena-LAN)
+ *    --tcp-port N        (5500)            --db PATH          (data/bkpvp.db)
+ *    --udp-port N        (5501)            --countdown S      (3, nhận 0..10)
+ *    --discovery-port N  (5502, 0 = tắt)   --server-name S    (BKPvP-Arena-LAN)
+ *    --max-per-ip N      (16)              --max-chat-mps N   (3)
+ *    --max-udp-pps N     (150)             --trust-loopback B (1=miễn 127.0.0.1)
  */
 int main(int argc, char **argv) {
     uint16_t tcp_port = TCP_PORT_DEFAULT;
@@ -758,6 +805,7 @@ int main(int argc, char **argv) {
     const char *server_name = "BKPvP-Arena-LAN";
     const char *db_path = "data/bkpvp.db";
     uint8_t countdown_sec = ROOM_DEFAULT_COUNTDOWN;
+    rate_config_t rate_cfg = rate_config_default();
     int i;
     static server_ctx_t ctx;   /* static: bộ đệm TCP của 64 phiên quá lớn cho stack */
     struct epoll_event ev;
@@ -782,6 +830,27 @@ int main(int argc, char **argv) {
         } else if (strcmp(argv[i], "--countdown") == 0 && i + 1 < argc) {
             int val = atoi(argv[++i]);
             countdown_sec = (val >= 0 && val <= 10) ? (uint8_t)val : ROOM_DEFAULT_COUNTDOWN;
+        } else if (strcmp(argv[i], "--max-per-ip") == 0 && i + 1 < argc) {
+            int val = atoi(argv[++i]);
+            if (val > 0) {
+                rate_cfg.max_per_ip = (uint32_t)val;
+            }
+        } else if (strcmp(argv[i], "--max-chat-mps") == 0 && i + 1 < argc) {
+            int val = atoi(argv[++i]);
+            if (val > 0) {
+                rate_cfg.max_chat_mps = (uint32_t)val;
+                if (rate_cfg.max_chat_burst < rate_cfg.max_chat_mps) {
+                    rate_cfg.max_chat_burst = rate_cfg.max_chat_mps;
+                }
+            }
+        } else if (strcmp(argv[i], "--max-udp-pps") == 0 && i + 1 < argc) {
+            int val = atoi(argv[++i]);
+            if (val > 0) {
+                rate_cfg.max_udp_pps = (uint32_t)val;
+                rate_cfg.max_udp_burst = (uint32_t)val;
+            }
+        } else if (strcmp(argv[i], "--trust-loopback") == 0 && i + 1 < argc) {
+            rate_cfg.trust_loopback = (atoi(argv[++i]) != 0) ? 1u : 0u;
         }
     }
 
@@ -799,6 +868,7 @@ int main(int argc, char **argv) {
     sess_mgr_init(&ctx.sm);
     room_mgr_init(&ctx.rm);
     battle_mgr_init(&ctx.bm);
+    rate_limiter_init(&ctx.rl, &rate_cfg);
 
     if (db_open(&ctx.db, db_path) != 0) {
         fprintf(stderr, "Failed to open DB (%s)\n", db_path);
@@ -869,7 +939,7 @@ int main(int argc, char **argv) {
             uint32_t evf = events[i].events;
 
             if (fd == ctx.listen_fd) {
-                accept_clients(&ctx);
+                accept_clients(&ctx, now_ms);
                 continue;
             }
             if (fd == ctx.udp_fd) {
@@ -877,7 +947,7 @@ int main(int argc, char **argv) {
                 continue;
             }
             if (ctx.disc_fd >= 0 && fd == ctx.disc_fd) {
-                drain_discovery(&ctx);
+                drain_discovery(&ctx, now_ms);
                 continue;
             }
 

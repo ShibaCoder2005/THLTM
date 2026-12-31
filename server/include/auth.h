@@ -37,6 +37,7 @@
 #include "db.h"
 #include "net_tcp.h"
 #include "protocol.h"
+#include "rate_limit.h"
 
 /*
  * Vòng đời một phiên
@@ -68,6 +69,9 @@ typedef struct {
     uint32_t        losses;
     uint32_t        room_id;
     uint8_t         seq_out;  /* số thứ tự frame gửi tới client này */
+    uint32_t        peer_ip_net;
+    token_bucket_t  frame_bucket;
+    token_bucket_t  chat_bucket;
 } client_session_t;
 
 /*

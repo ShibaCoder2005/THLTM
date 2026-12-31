@@ -254,6 +254,7 @@
 #define STATUS_ERR_NOT_FOUND    7u   /* Không tìm thấy phòng / tài khoản */
 #define STATUS_ERR_BAD_STATE    8u   /* Thao tác sai trạng thái (vd Ready ngoài phòng) */
 #define STATUS_ERR_INTERNAL     9u   /* Lỗi nội bộ server / DB */
+#define STATUS_ERR_RATE_LIMIT   10u  /* Vượt giới hạn tần suất gửi (Rate Limiting - B3) */
 
 /* ============================================================
  * 4. DANH MUC OPCODE

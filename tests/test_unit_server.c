@@ -63,6 +63,7 @@
 #include "map_mode.h"
 #include "net_tcp.h"
 #include "protocol.h"
+#include "rate_limit.h"
 #include "room.h"
 #include "utils.h"
 
@@ -654,6 +655,64 @@ static void test_game_session(void) {
     printf("[PASS] game_session\n");
 }
 
+static void test_rate_limit(void) {
+    token_bucket_t tb;
+    rate_config_t cfg = rate_config_default();
+    rate_limiter_t rl;
+    uint32_t ip_lan = htonl(0xC0A8010Au);   /* 192.168.1.10 */
+    uint32_t ip_lo  = htonl(0x7F000001u);   /* 127.0.0.1 */
+    uint32_t i;
+
+    /* 1. Token bucket: burst=3, refill=2/s */
+    tb_init(&tb, 2u, 3u, 1000u);
+    CHECK(tb_take(&tb, 1000u) == 1);
+    CHECK(tb_take(&tb, 1000u) == 1);
+    CHECK(tb_take(&tb, 1000u) == 1);
+    CHECK(tb_take(&tb, 1000u) == 0);
+    CHECK(tb_take(&tb, 1400u) == 0);        /* +800 milli-token < 1000 */
+    CHECK(tb_take(&tb, 1500u) == 1);        /* +200 -> đủ 1000 */
+    CHECK(tb_take(&tb, 1500u) == 0);
+    CHECK(tb_take(&tb, 10000u) == 1);       /* Không tràn trên capacity */
+
+    /* 2. Loopback exemption */
+    rate_limiter_init(&rl, &cfg);
+    CHECK(rate_is_loopback_net(ip_lo) == 1);
+    CHECK(rate_is_loopback_net(ip_lan) == 0);
+    for (i = 0; i < 30u; i++) {
+        CHECK(rate_on_tcp_connect(&rl, ip_lo, 1000u) == 1);
+    }
+
+    /* 3. max_per_ip=2 & disconnect release */
+    cfg.max_per_ip = 2u;
+    cfg.max_udp_pps = 5u;
+    cfg.max_udp_burst = 5u;
+    cfg.trust_loopback = 0u;
+    rate_limiter_init(&rl, &cfg);
+    CHECK(rate_on_tcp_connect(&rl, ip_lan, 1000u) == 1);
+    CHECK(rate_on_tcp_connect(&rl, ip_lan, 1000u) == 1);
+    CHECK(rate_on_tcp_connect(&rl, ip_lan, 1000u) == 0);
+    CHECK(rl.total_conn_rejected == 1u);
+    rate_on_tcp_disconnect(&rl, ip_lan);
+    CHECK(rate_on_tcp_connect(&rl, ip_lan, 1000u) == 1);
+
+    /* 4. UDP drop counter + refill */
+    for (i = 0; i < 5u; i++) {
+        CHECK(rate_allow_udp(&rl, ip_lan, 2000u) == 1);
+    }
+    CHECK(rate_allow_udp(&rl, ip_lan, 2000u) == 0);
+    CHECK(rl.total_udp_dropped == 1u);
+    CHECK(rate_allow_udp(&rl, ip_lan, 2250u) == 1);
+
+    /* 5. LRU eviction when exceeding RATE_MAX_TRACKED_IPS */
+    rate_limiter_init(&rl, &cfg);
+    for (i = 0; i < RATE_MAX_TRACKED_IPS + 10u; i++) {
+        uint32_t ip = htonl(0x0A000001u + i);
+        CHECK(rate_allow_udp(&rl, ip, 3000u + i) == 1);
+    }
+
+    printf("[PASS] rate_limit\n");
+}
+
 int main(void) {
     test_utils();
     test_net_tcp();
@@ -661,6 +720,7 @@ int main(void) {
     test_map_mode();
     test_elo();
     test_game_session();
+    test_rate_limit();
     printf("ALL TESTS PASSED (%d checks)\n", g_checks);
     return 0;
 }
