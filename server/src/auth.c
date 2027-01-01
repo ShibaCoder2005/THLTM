@@ -81,7 +81,7 @@ void sess_remove(client_session_t *s) {
         fclose(s->replay_fp);
         s->replay_fp = NULL;
     }
-    close(s->fd);
+    tcp_conn_close(&s->conn);
     memset(s, 0, sizeof(*s));
     s->fd = -1;
 }

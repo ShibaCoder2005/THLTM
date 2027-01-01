@@ -25,6 +25,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include <openssl/ssl.h>
+
 #include "protocol.h"
 
 /* Đủ chứa 1 frame lớn nhất + phần đầu của frame kế tiếp */
@@ -40,6 +42,10 @@ typedef enum {
 
 typedef struct {
     int     fd;
+    SSL    *ssl;
+    uint8_t tls_enabled;
+    uint8_t tls_established;
+    uint8_t tls_want_write;
     size_t  rlen;
     size_t  wlen;
     uint8_t rbuf[TCP_CONN_BUF_CAP];
@@ -50,6 +56,9 @@ typedef struct {
 int net_bind(int sock_type, uint16_t port);
 
 void tcp_conn_init(tcp_conn_t *conn, int fd);
+int  tcp_conn_attach_ssl(tcp_conn_t *conn, SSL_CTX *ssl_ctx);
+tcp_io_result_t tcp_conn_tls_step(tcp_conn_t *conn);
+void tcp_conn_close(tcp_conn_t *conn);
 
 /* Đọc 1 lần vào rbuf; sau đó phải gọi tcp_conn_pop_frame() đến khi hết frame */
 tcp_io_result_t tcp_conn_read(tcp_conn_t *conn);

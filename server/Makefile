@@ -15,7 +15,7 @@ CC          = gcc
 INCLUDES    = -I../protocol -Iinclude
 CFLAGS      = -Wall -Wextra -Werror -std=c99 -D_DEFAULT_SOURCE -D_GNU_SOURCE -O2 $(INCLUDES)
 ASAN_FLAGS  = -Wall -Wextra -Werror -std=c99 -D_DEFAULT_SOURCE -D_GNU_SOURCE -g -O1 -fsanitize=address,undefined -fno-omit-frame-pointer $(INCLUDES)
-LDLIBS      = -lsqlite3 -lm
+LDLIBS      = -lsqlite3 -lm -lssl -lcrypto
 
 TARGET      = server
 SRCS        = $(wildcard src/*.c)

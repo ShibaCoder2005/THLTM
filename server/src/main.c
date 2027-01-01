@@ -63,6 +63,8 @@
 #include <errno.h>
 #include <netinet/in.h>
 #include <netinet/tcp.h>
+#include <openssl/err.h>
+#include <openssl/ssl.h>
 #include <signal.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -116,6 +118,7 @@ typedef struct {
     const char       *server_name;
     const char       *replay_dir;
     uint32_t          next_match_id;
+    SSL_CTX          *ssl_ctx;
     sqlite3          *db;
     session_manager_t sm;
     room_manager_t    rm;
@@ -143,7 +146,7 @@ static void sync_epoll_events(server_ctx_t *ctx, client_session_t *s) {
 
     memset(&ev, 0, sizeof(ev));
     ev.data.fd = s->fd;
-    ev.events = EPOLLIN | ((s->conn.wlen > 0 || s->replay_fp != NULL) ? EPOLLOUT : 0);
+    ev.events = EPOLLIN | ((s->conn.wlen > 0 || s->replay_fp != NULL || s->conn.tls_want_write != 0u) ? EPOLLOUT : 0);
     epoll_ctl(ctx->epoll_fd, EPOLL_CTL_MOD, s->fd, &ev);
 }
 
@@ -1039,6 +1042,11 @@ static void accept_clients(server_ctx_t *ctx, uint64_t now_ms) {
         tb_init(&s->chat_bucket, ctx->rl.cfg.max_chat_mps, ctx->rl.cfg.max_chat_burst, now_ms);
 
         setsockopt(cfd, IPPROTO_TCP, TCP_NODELAY, &one, sizeof(one));
+        if (ctx->ssl_ctx != NULL && tcp_conn_attach_ssl(&s->conn, ctx->ssl_ctx) != 0) {
+            rate_on_tcp_disconnect(&ctx->rl, peer.sin_addr.s_addr);
+            sess_remove(s);
+            continue;
+        }
         memset(&ev, 0, sizeof(ev));
         ev.data.fd = cfd;
         ev.events = EPOLLIN;
@@ -1140,7 +1148,7 @@ static void drain_discovery(server_ctx_t *ctx, uint64_t now_ms) {
         resp.udp_port = htons(ctx->udp_port);
         resp.online_count = online_count;
         resp.room_count = room_count;
-        resp.flags = 0u;
+        resp.flags = (ctx->ssl_ctx != NULL) ? (uint8_t)DISCOVERY_FLAG_TLS : 0u;
         util_copy_str(resp.server_name, sizeof(resp.server_name), ctx->server_name);
 
         sendto(ctx->disc_fd, &resp, sizeof(resp), 0,
@@ -1226,6 +1234,9 @@ int main(int argc, char **argv) {
     const char *server_name = "BKPvP-Arena-LAN";
     const char *replay_dir = "data/replays";
     const char *db_path = "data/bkpvp.db";
+    int use_tls = 0;
+    const char *cert_path = "certs/server.crt";
+    const char *key_path = "certs/server.key";
     uint8_t countdown_sec = ROOM_DEFAULT_COUNTDOWN;
     uint8_t reconnect_grace_sec = DEFAULT_RECONNECT_GRACE_SEC;
     rate_config_t rate_cfg = rate_config_default();
@@ -1279,6 +1290,12 @@ int main(int argc, char **argv) {
         } else if (strcmp(argv[i], "--reconnect-grace-sec") == 0 && i + 1 < argc) {
             int val = atoi(argv[++i]);
             reconnect_grace_sec = (val >= 0 && val <= 60) ? (uint8_t)val : DEFAULT_RECONNECT_GRACE_SEC;
+        } else if (strcmp(argv[i], "--tls") == 0) {
+            use_tls = 1;
+        } else if (strcmp(argv[i], "--cert") == 0 && i + 1 < argc) {
+            cert_path = argv[++i];
+        } else if (strcmp(argv[i], "--key") == 0 && i + 1 < argc) {
+            key_path = argv[++i];
         }
     }
 
@@ -1286,6 +1303,7 @@ int main(int argc, char **argv) {
     srand((unsigned)time(NULL));
     signal(SIGINT, on_signal);
     signal(SIGTERM, on_signal);
+    signal(SIGPIPE, SIG_IGN); /* Bắt buộc cho SSL_write() trên socket đã đóng */
 
     ctx.disc_fd = -1;
     ctx.tcp_port = tcp_port;
@@ -1307,6 +1325,28 @@ int main(int argc, char **argv) {
     if (db_open(&ctx.db, db_path) != 0) {
         fprintf(stderr, "Failed to open DB (%s)\n", db_path);
         return 1;
+    }
+
+    if (use_tls) {
+        ctx.ssl_ctx = SSL_CTX_new(TLS_server_method());
+        if (ctx.ssl_ctx == NULL) {
+            fprintf(stderr, "Failed to create OpenSSL SSL_CTX\n");
+            sqlite3_close(ctx.db);
+            return 1;
+        }
+        SSL_CTX_set_min_proto_version(ctx.ssl_ctx, TLS1_2_VERSION);
+        SSL_CTX_set_mode(ctx.ssl_ctx,
+                         SSL_MODE_ENABLE_PARTIAL_WRITE | SSL_MODE_ACCEPT_MOVING_WRITE_BUFFER);
+        if (SSL_CTX_use_certificate_file(ctx.ssl_ctx, cert_path, SSL_FILETYPE_PEM) != 1 ||
+            SSL_CTX_use_PrivateKey_file(ctx.ssl_ctx, key_path, SSL_FILETYPE_PEM) != 1 ||
+            SSL_CTX_check_private_key(ctx.ssl_ctx) != 1) {
+            fprintf(stderr, "Failed to load TLS cert/key (%s, %s)\n", cert_path, key_path);
+            ERR_print_errors_fp(stderr);
+            SSL_CTX_free(ctx.ssl_ctx);
+            ctx.ssl_ctx = NULL;
+            sqlite3_close(ctx.db);
+            return 1;
+        }
     }
 
     /* ---- [9.3] mở socket và đăng ký vào epoll ---- */
@@ -1340,9 +1380,10 @@ int main(int argc, char **argv) {
         }
     }
 
-    printf("BKPvP Arena Server listening (TCP:%u, UDP:%u, DISC:%u, countdown=%us)\n",
-           (unsigned)tcp_port, (unsigned)udp_port,
-           (unsigned)(ctx.disc_fd >= 0 ? disc_port : 0), (unsigned)countdown_sec);
+    printf("BKPvP Arena Server listening (TCP:%u%s, UDP:%u, DISC:%u, countdown=%us, grace=%us)\n",
+           (unsigned)tcp_port, (ctx.ssl_ctx != NULL ? "+TLS" : ""), (unsigned)udp_port,
+           (unsigned)(ctx.disc_fd >= 0 ? disc_port : 0),
+           (unsigned)countdown_sec, (unsigned)reconnect_grace_sec);
     fflush(stdout);
 
     tick_epoch_us = util_now_us();
@@ -1393,6 +1434,17 @@ int main(int argc, char **argv) {
                 if ((evf & (EPOLLHUP | EPOLLERR)) != 0) {
                     disconnect_client(&ctx, s);
                     continue;
+                }
+                if (s->conn.tls_enabled && !s->conn.tls_established) {
+                    tcp_io_result_t hr = tcp_conn_tls_step(&s->conn);
+                    if (hr == TCP_IO_ERR) {
+                        disconnect_client(&ctx, s);
+                        continue;
+                    }
+                    sync_epoll_events(&ctx, s);
+                    if (hr == TCP_IO_AGAIN) {
+                        continue;
+                    }
                 }
                 if ((evf & EPOLLIN) != 0) {
                     tcp_io_result_t rd = tcp_conn_read(&s->conn);
@@ -1458,6 +1510,10 @@ int main(int argc, char **argv) {
         replay_rec_finish(&ctx.bm.sessions[i].rec);
     }
     sess_mgr_free_all(&ctx.sm);
+    if (ctx.ssl_ctx != NULL) {
+        SSL_CTX_free(ctx.ssl_ctx);
+        ctx.ssl_ctx = NULL;
+    }
     if (ctx.disc_fd >= 0) {
         close(ctx.disc_fd);
     }

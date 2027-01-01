@@ -311,10 +311,10 @@ public class Main {
         /* [3] thao tác trên 3 màn hình Swing */
         loginRef[0] = new LoginPanel(new LoginPanel.Actions() {
             @Override
-            public void onLogin(String host, int port, String username, String password) {
+            public void onLogin(String host, int port, boolean useTls, String username, String password) {
                 try {
                     if (!net.isConnected()) {
-                        net.connect(host, port);
+                        net.connect(host, port, useTls);
                     }
                     net.login(username, password);
                 } catch (IOException e) {
@@ -323,10 +323,10 @@ public class Main {
             }
 
             @Override
-            public void onRegister(String host, int port, String username, String password) {
+            public void onRegister(String host, int port, boolean useTls, String username, String password) {
                 try {
                     if (!net.isConnected()) {
-                        net.connect(host, port);
+                        net.connect(host, port, useTls);
                     }
                     net.register(username, password);
                 } catch (IOException e) {

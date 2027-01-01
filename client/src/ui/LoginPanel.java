@@ -11,6 +11,7 @@ import java.util.List;
 
 import javax.swing.BorderFactory;
 import javax.swing.JButton;
+import javax.swing.JCheckBox;
 import javax.swing.JLabel;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
@@ -52,13 +53,14 @@ import net.Protocol;
  */
 public class LoginPanel extends JPanel {
     public interface Actions {
-        void onLogin(String host, int port, String username, String password);
-        void onRegister(String host, int port, String username, String password);
+        void onLogin(String host, int port, boolean useTls, String username, String password);
+        void onRegister(String host, int port, boolean useTls, String username, String password);
         void onPlayOffline();
     }
 
     private final JTextField hostField = new JTextField("127.0.0.1", 18);
     private final JTextField portField = new JTextField(String.valueOf(Protocol.TCP_PORT_DEFAULT), 8);
+    private final JCheckBox tlsCheck = new JCheckBox("TLS");
     private final JTextField userField = new JTextField(18);
     private final JPasswordField passField = new JPasswordField(18);
     private final JLabel statusLabel = new JLabel(" ", SwingConstants.CENTER);
@@ -89,8 +91,15 @@ public class LoginPanel extends JPanel {
         JButton findLanBtn = new JButton("Tim LAN");
         hostRow.add(findLanBtn, BorderLayout.EAST);
 
+        JPanel portRow = new JPanel(new BorderLayout(6, 0));
+        portRow.setOpaque(false);
+        portRow.add(portField, BorderLayout.CENTER);
+        tlsCheck.setOpaque(false);
+        tlsCheck.setForeground(Color.WHITE);
+        portRow.add(tlsCheck, BorderLayout.EAST);
+
         addRow(card, g, 0, "Server IP:", hostRow);
-        addRow(card, g, 1, "TCP Port:", portField);
+        addRow(card, g, 1, "TCP Port:", portRow);
         addRow(card, g, 2, "Tai khoan:", userField);
         addRow(card, g, 3, "Mat khau:", passField);
 
@@ -119,12 +128,12 @@ public class LoginPanel extends JPanel {
 
         loginBtn.addActionListener(e -> {
             int port = parsePort();
-            actions.onLogin(hostField.getText().trim(), port,
+            actions.onLogin(hostField.getText().trim(), port, tlsCheck.isSelected(),
                     userField.getText().trim(), new String(passField.getPassword()));
         });
         regBtn.addActionListener(e -> {
             int port = parsePort();
-            actions.onRegister(hostField.getText().trim(), port,
+            actions.onRegister(hostField.getText().trim(), port, tlsCheck.isSelected(),
                     userField.getText().trim(), new String(passField.getPassword()));
         });
         offlineBtn.addActionListener(e -> actions.onPlayOffline());
@@ -143,6 +152,7 @@ public class LoginPanel extends JPanel {
                             DiscoveredServer srv = servers.get(0);
                             hostField.setText(srv.host());
                             portField.setText(String.valueOf(srv.tcpPort()));
+                            tlsCheck.setSelected((srv.flags() & Protocol.DISCOVERY_FLAG_TLS) != 0);
                             setStatus(true, "Da tim thay: " + srv);
                         } else {
                             DiscoveredServer picked = (DiscoveredServer) JOptionPane.showInputDialog(
@@ -156,6 +166,7 @@ public class LoginPanel extends JPanel {
                             if (picked != null) {
                                 hostField.setText(picked.host());
                                 portField.setText(String.valueOf(picked.tcpPort()));
+                                tlsCheck.setSelected((picked.flags() & Protocol.DISCOVERY_FLAG_TLS) != 0);
                                 setStatus(true, "Da chon: " + picked);
                             } else {
                                 setStatus(true, " ");

@@ -28,6 +28,7 @@ public final class Protocol {
     public static final int UDP_PORT_DEFAULT = 5501;
     public static final int DISCOVERY_PORT_DEFAULT = 5502;
     public static final int DISCOVERY_VERSION = 1;
+    public static final int DISCOVERY_FLAG_TLS = 1 << 0;
 
     public static final int TCP_MAGIC = 0xAA;
     public static final int UDP_MAGIC = 0x55;

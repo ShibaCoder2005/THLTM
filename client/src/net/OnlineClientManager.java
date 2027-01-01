@@ -130,9 +130,13 @@ public class OnlineClientManager {
     }
 
     public void connect(String host, int tcpPort) throws IOException {
+        connect(host, tcpPort, false);
+    }
+
+    public void connect(String host, int tcpPort, boolean useTls) throws IOException {
         disconnectQuietly();
         this.host = host;
-        this.tcp = new TcpClient(host, tcpPort, this::handleTcpFrame,
+        this.tcp = new TcpClient(host, tcpPort, useTls, this::handleTcpFrame,
                 reason -> SwingUtilities.invokeLater(() -> listener.onDisconnected(reason)));
     }
 

@@ -47,23 +47,134 @@ int net_bind(int sock_type, uint16_t port) {
 
 void tcp_conn_init(tcp_conn_t *conn, int fd) {
     conn->fd = fd;
+    conn->ssl = NULL;
+    conn->tls_enabled = 0u;
+    conn->tls_established = 0u;
+    conn->tls_want_write = 0u;
     conn->rlen = 0;
     conn->wlen = 0;
 }
 
+int tcp_conn_attach_ssl(tcp_conn_t *conn, SSL_CTX *ssl_ctx) {
+    SSL *ssl;
+
+    if (conn == NULL || ssl_ctx == NULL || conn->fd < 0) {
+        return -1;
+    }
+    ssl = SSL_new(ssl_ctx);
+    if (ssl == NULL) {
+        return -1;
+    }
+    if (SSL_set_fd(ssl, conn->fd) != 1) {
+        SSL_free(ssl);
+        return -1;
+    }
+    SSL_set_accept_state(ssl);
+    conn->ssl = ssl;
+    conn->tls_enabled = 1u;
+    conn->tls_established = 0u;
+    conn->tls_want_write = 0u;
+    return 0;
+}
+
+tcp_io_result_t tcp_conn_tls_step(tcp_conn_t *conn) {
+    int r;
+    int err;
+
+    if (conn == NULL || !conn->tls_enabled || conn->ssl == NULL) {
+        return TCP_IO_OK;
+    }
+    if (conn->tls_established) {
+        return TCP_IO_OK;
+    }
+    r = SSL_accept(conn->ssl);
+    if (r == 1) {
+        conn->tls_established = 1u;
+        conn->tls_want_write = 0u;
+        return TCP_IO_OK;
+    }
+    err = SSL_get_error(conn->ssl, r);
+    if (err == SSL_ERROR_WANT_READ) {
+        conn->tls_want_write = 0u;
+        return TCP_IO_AGAIN;
+    }
+    if (err == SSL_ERROR_WANT_WRITE) {
+        conn->tls_want_write = 1u;
+        return TCP_IO_AGAIN;
+    }
+    return TCP_IO_ERR;
+}
+
+void tcp_conn_close(tcp_conn_t *conn) {
+    if (conn == NULL) {
+        return;
+    }
+    if (conn->ssl != NULL) {
+        (void)SSL_shutdown(conn->ssl);
+        SSL_free(conn->ssl);
+        conn->ssl = NULL;
+    }
+    conn->tls_enabled = 0u;
+    conn->tls_established = 0u;
+    conn->tls_want_write = 0u;
+    if (conn->fd >= 0) {
+        close(conn->fd);
+        conn->fd = -1;
+    }
+}
+
 tcp_io_result_t tcp_conn_read(tcp_conn_t *conn) {
+    if (conn->tls_enabled) {
+        size_t got = 0u;
+
+        if (!conn->tls_established) {
+            tcp_io_result_t hr = tcp_conn_tls_step(conn);
+            if (hr != TCP_IO_OK) {
+                return hr;
+            }
+        }
+        /* OpenSSL có thể đệm nhiều record trong 1 lần recv: đọc tới khi WANT_READ/WANT_WRITE */
+        while (sizeof(conn->rbuf) - conn->rlen > 0u) {
+            int n = SSL_read(conn->ssl, conn->rbuf + conn->rlen,
+                             (int)(sizeof(conn->rbuf) - conn->rlen));
+            if (n > 0) {
+                conn->rlen += (size_t)n;
+                got += (size_t)n;
+                continue;
+            }
+            {
+                int err = SSL_get_error(conn->ssl, n);
+                if (err == SSL_ERROR_WANT_READ) {
+                    conn->tls_want_write = 0u;
+                    return (got > 0u) ? TCP_IO_OK : TCP_IO_AGAIN;
+                }
+                if (err == SSL_ERROR_WANT_WRITE) {
+                    conn->tls_want_write = 1u;
+                    return (got > 0u) ? TCP_IO_OK : TCP_IO_AGAIN;
+                }
+                if (err == SSL_ERROR_ZERO_RETURN) {
+                    return (got > 0u) ? TCP_IO_OK : TCP_IO_EOF;
+                }
+                return (got > 0u) ? TCP_IO_OK : TCP_IO_ERR;
+            }
+        }
+        return TCP_IO_OK;
+    }
+
     /* epoll level-triggered: mỗi lần chỉ cần recv() 1 lần, còn dữ liệu thì epoll báo tiếp.
      * rbuf luôn còn chỗ trống vì pop_frame() đã lấy hết các frame hoàn chỉnh. */
-    ssize_t n = recv(conn->fd, conn->rbuf + conn->rlen, sizeof(conn->rbuf) - conn->rlen, 0);
+    {
+        ssize_t n = recv(conn->fd, conn->rbuf + conn->rlen, sizeof(conn->rbuf) - conn->rlen, 0);
 
-    if (n == 0) {
-        return TCP_IO_EOF;
+        if (n == 0) {
+            return TCP_IO_EOF;
+        }
+        if (n < 0) {
+            return (errno == EAGAIN) ? TCP_IO_AGAIN : TCP_IO_ERR;
+        }
+        conn->rlen += (size_t)n;
+        return TCP_IO_OK;
     }
-    if (n < 0) {
-        return (errno == EAGAIN) ? TCP_IO_AGAIN : TCP_IO_ERR;
-    }
-    conn->rlen += (size_t)n;
-    return TCP_IO_OK;
 }
 
 /*
@@ -124,6 +235,37 @@ int tcp_conn_queue_frame(tcp_conn_t *conn, uint8_t opcode, uint8_t status,
 
 /* Gửi đến khi hết wbuf hoặc socket đầy (EAGAIN). MSG_NOSIGNAL: không bị SIGPIPE. */
 tcp_io_result_t tcp_conn_flush(tcp_conn_t *conn) {
+    if (conn->tls_enabled) {
+        if (!conn->tls_established) {
+            tcp_io_result_t hr = tcp_conn_tls_step(conn);
+            if (hr != TCP_IO_OK) {
+                return hr;
+            }
+        }
+        while (conn->wlen > 0u) {
+            int n = SSL_write(conn->ssl, conn->wbuf, (int)conn->wlen);
+            if (n > 0) {
+                conn->tls_want_write = 0u;
+                conn->wlen -= (size_t)n;
+                memmove(conn->wbuf, conn->wbuf + n, conn->wlen);
+                continue;
+            }
+            {
+                int err = SSL_get_error(conn->ssl, n);
+                if (err == SSL_ERROR_WANT_WRITE) {
+                    conn->tls_want_write = 1u;
+                    return TCP_IO_AGAIN;
+                }
+                if (err == SSL_ERROR_WANT_READ) {
+                    conn->tls_want_write = 0u;
+                    return TCP_IO_AGAIN;
+                }
+                return TCP_IO_ERR;
+            }
+        }
+        return TCP_IO_OK;
+    }
+
     while (conn->wlen > 0) {
         ssize_t n = send(conn->fd, conn->wbuf, conn->wlen, MSG_NOSIGNAL);
         if (n < 0) {
