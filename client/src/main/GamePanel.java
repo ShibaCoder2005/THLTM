@@ -117,6 +117,9 @@ public class GamePanel extends JPanel implements Runnable {
     /* Trạng thái chế độ online */
     public boolean onlineMode = false;
     public boolean onlineSpectator = false;
+    public boolean replayMode = false;
+    private List<WorldSnapshot> replayFrames;
+    private int replayCursor = 0;
     public boolean onlineMatchPaused = false;
     public int onlinePauseGraceSec = 0;
     public int onlineButtons = 0;
@@ -191,6 +194,9 @@ public class GamePanel extends JPanel implements Runnable {
      * ══════════════════════════════════════════════════════════════════════════ */
 
     public void startOnlineMatch(GameStart start, String p1Name, String p2Name) {
+        replayMode = false;
+        replayFrames = null;
+        replayCursor = 0;
         onlineMode = true;
         onlineSpectator = (start.yourSlot() == Protocol.SLOT_SPECTATOR);
         onlineMatchPaused = false;
@@ -207,6 +213,27 @@ public class GamePanel extends JPanel implements Runnable {
 
         player1.displayName = p1Name;
         player2.displayName = p2Name;
+        retry();
+        gameState = playState;
+        requestFocusInWindow();
+    }
+
+    public void startReplayPlayback(int matchId, int mapId, int modeFlags, List<WorldSnapshot> frames) {
+        onlineMode = true;
+        onlineSpectator = true;
+        replayMode = true;
+        replayFrames = frames;
+        replayCursor = 0;
+        onlineMatchPaused = false;
+        onlineModeFlags = modeFlags;
+        onlineRemainingSec = 0;
+        onlineCountdownSec = 0;
+        onlineEndReason = "";
+        onlineEloText = "";
+        latestSnapshot = null;
+        currentMap = mapId == Protocol.MAP_VOLCANO_LAVA ? Protocol.MAP_VOLCANO_LAVA : Protocol.MAP_ARENA_CLASSIC;
+        player1.displayName = "P1 (Replay #" + matchId + ")";
+        player2.displayName = "P2 (Replay #" + matchId + ")";
         retry();
         gameState = playState;
         requestFocusInWindow();
@@ -279,6 +306,8 @@ public class GamePanel extends JPanel implements Runnable {
     public void onlineBackToLobby() {
         onlineMode = false;
         onlineSpectator = false;
+        replayMode = false;
+        replayFrames = null;
         onlineButtons = 0;
         if (onlineCallbacks != null) {
             onlineCallbacks.onBackToLobby();
@@ -381,6 +410,21 @@ public class GamePanel extends JPanel implements Runnable {
             return;
         }
         if (onlineMode) {
+            if (replayMode) {
+                if (replayFrames != null && replayCursor < replayFrames.size()) {
+                    WorldSnapshot snap = replayFrames.get(replayCursor++);
+                    onlineRemainingSec = snap.remainingSec();
+                    onlineModeFlags = snap.modeFlags();
+                    player1.applyNetState(snap.p1());
+                    player2.applyNetState(snap.p2());
+                    syncNetProjectiles(snap.projs());
+                } else {
+                    onlineBackToLobby();
+                }
+                player1.interpolateStep();
+                player2.interpolateStep();
+                return;
+            }
             if (netManager != null) {
                 netManager.sendInputTick(onlineButtons);
             }

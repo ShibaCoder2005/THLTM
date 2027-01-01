@@ -33,6 +33,7 @@
 
 #include <stddef.h>
 #include <stdint.h>
+#include <stdio.h>
 
 #include "db.h"
 #include "net_tcp.h"
@@ -74,6 +75,11 @@ typedef struct {
     uint32_t        peer_ip_net;
     token_bucket_t  frame_bucket;
     token_bucket_t  chat_bucket;
+
+    /* Đang tải replay theo chunk trên EPOLLOUT (B7) */
+    FILE           *replay_fp;
+    uint32_t        replay_chunk_idx;
+    uint32_t        replay_total_chunks;
 } client_session_t;
 
 /*

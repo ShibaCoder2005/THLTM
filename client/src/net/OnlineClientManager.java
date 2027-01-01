@@ -1,6 +1,10 @@
 package net;
 
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.util.ArrayList;
 import java.util.List;
 
 import javax.swing.SwingUtilities;
@@ -100,6 +104,8 @@ public class OnlineClientManager {
         void onMatchPaused(int slot, int graceSec);
         void onMatchResumed(int countdownSec);
         void onReconnectResp(int status, GameStart start);
+        void onReplayList(List<PacketModels.ReplayInfo> replays);
+        void onReplayReady(int matchId, int mapId, int modeFlags, List<WorldSnapshot> frames);
         void onError(String message);
         void onDisconnected(String reason);
     }
@@ -115,6 +121,9 @@ public class OnlineClientManager {
     private boolean spectating = false;
     private boolean inQueue = false;
     private int lastSessionToken = 0;
+    private PacketModels.ReplayMeta pendingReplayMeta;
+    private ByteArrayOutputStream pendingReplayBuf;
+    private int pendingReplayChunks = 0;
 
     public OnlineClientManager(Listener listener) {
         this.listener = listener;
@@ -234,6 +243,17 @@ public class OnlineClientManager {
 
     public void requestLeaderboard() {
         sendSafe(Protocol.OP_TCP_LEADERBOARD_REQ, null);
+    }
+
+    public void requestReplayList() {
+        sendSafe(Protocol.OP_TCP_REPLAY_LIST_REQ, null);
+    }
+
+    public void requestReplayDownload(int matchId) {
+        pendingReplayMeta = null;
+        pendingReplayBuf = null;
+        pendingReplayChunks = 0;
+        sendSafe(Protocol.OP_TCP_REPLAY_DOWNLOAD_REQ, PacketCodec.encodeReplayDownloadReq(matchId));
     }
 
     public void sendChat(String text) {
@@ -457,6 +477,55 @@ public class OnlineClientManager {
                 if (st == Protocol.STATUS_OK) {
                     List<LeaderboardEntry> entries = PacketCodec.decodeLeaderboard(pl);
                     SwingUtilities.invokeLater(() -> listener.onLeaderboard(entries));
+                }
+            }
+            case Protocol.OP_TCP_REPLAY_LIST_RESP -> {
+                if (st == Protocol.STATUS_OK) {
+                    List<PacketModels.ReplayInfo> list = PacketCodec.decodeReplayList(pl);
+                    SwingUtilities.invokeLater(() -> listener.onReplayList(list));
+                }
+            }
+            case Protocol.OP_TCP_REPLAY_META -> {
+                if (st == Protocol.STATUS_OK && pl.length == 12) {
+                    pendingReplayMeta = PacketCodec.decodeReplayMeta(pl);
+                    pendingReplayBuf = new ByteArrayOutputStream(pendingReplayMeta.totalBytes());
+                    pendingReplayChunks = 0;
+                } else {
+                    pendingReplayMeta = null;
+                    pendingReplayBuf = null;
+                    SwingUtilities.invokeLater(() -> listener.onError(Protocol.statusMessage(st)));
+                }
+            }
+            case Protocol.OP_TCP_REPLAY_CHUNK -> {
+                if (st == Protocol.STATUS_OK && pendingReplayMeta != null && pendingReplayBuf != null && pl.length >= 8) {
+                    PacketModels.ReplayChunk ch = PacketCodec.decodeReplayChunk(pl);
+                    pendingReplayBuf.writeBytes(ch.data());
+                    pendingReplayChunks++;
+                    if (pendingReplayChunks >= pendingReplayMeta.totalChunks()) {
+                        byte[] raw = pendingReplayBuf.toByteArray();
+                        int mid = pendingReplayMeta.matchId();
+                        pendingReplayMeta = null;
+                        pendingReplayBuf = null;
+                        if (raw.length >= 16 && raw[0] == 'B' && raw[1] == 'K' && raw[2] == 'R' && raw[3] == 'P') {
+                            ByteBuffer hdr = ByteBuffer.wrap(raw, 0, 16).order(ByteOrder.BIG_ENDIAN);
+                            hdr.position(8);
+                            int mapId = hdr.get() & 0xFF;
+                            int modeFlags = hdr.get() & 0xFF;
+                            hdr.getShort(); // tick_hz
+                            int frameCount = hdr.getInt();
+                            List<WorldSnapshot> frames = new ArrayList<>(Math.max(0, frameCount));
+                            int off = 16;
+                            for (int i = 0; i < frameCount && off + 64 <= raw.length; i++, off += 64) {
+                                WorldSnapshot ws = PacketCodec.decodeWorldSnapshot(i, raw, off, 64);
+                                if (ws != null) {
+                                    frames.add(ws);
+                                }
+                            }
+                            SwingUtilities.invokeLater(() -> listener.onReplayReady(mid, mapId, modeFlags, frames));
+                        } else {
+                            SwingUtilities.invokeLater(() -> listener.onError("Tep replay khong hop le."));
+                        }
+                    }
                 }
             }
             case Protocol.OP_TCP_CHAT_MSG -> {

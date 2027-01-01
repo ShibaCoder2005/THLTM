@@ -110,7 +110,7 @@ public class UI {
         g2.drawString("Ping: " + ping + " ms", gp.screenWidth - gp.tileSize * 3, gp.screenHeight - 16);
 
         if (gp.onlineSpectator) {
-            String specTag = "[SPECTATING - ESC: Thoat]";
+            String specTag = gp.replayMode ? "[REPLAY - ESC: Quay lai]" : "[SPECTATING - ESC: Thoat]";
             g2.setFont(g2.getFont().deriveFont(Font.BOLD, 22f));
             int sx = getXforCenteredText(specTag);
             g2.setColor(new Color(255, 220, 120));

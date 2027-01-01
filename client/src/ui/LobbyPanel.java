@@ -63,6 +63,7 @@ public class LobbyPanel extends JPanel {
         void onJoinRoom(int roomId);
         void onSpectateRoom(int roomId);
         void onToggleQueue(boolean join);
+        void onRequestReplays();
         void onLeaderboard();
         void onSendLobbyChat(String text);
         void onLogout();
@@ -99,12 +100,14 @@ public class LobbyPanel extends JPanel {
         JButton createBtn = new JButton("Tao phong");
         JButton joinBtn = new JButton("Vao phong");
         JButton watchBtn = new JButton("Xem tran");
+        JButton replayBtn = new JButton("Xem lai");
         JButton lbBtn = new JButton("Bang xep hang");
         JButton logoutBtn = new JButton("Dang xuat");
         topBtns.add(refreshBtn);
         topBtns.add(createBtn);
         topBtns.add(joinBtn);
         topBtns.add(watchBtn);
+        topBtns.add(replayBtn);
         topBtns.add(queueBtn);
         topBtns.add(lbBtn);
         topBtns.add(logoutBtn);
@@ -154,6 +157,7 @@ public class LobbyPanel extends JPanel {
             }
         });
         lbBtn.addActionListener(e -> actions.onLeaderboard());
+        replayBtn.addActionListener(e -> actions.onRequestReplays());
         queueBtn.addActionListener(e -> actions.onToggleQueue(!inQueue));
         logoutBtn.addActionListener(e -> actions.onLogout());
 

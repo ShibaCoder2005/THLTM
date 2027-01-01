@@ -18,6 +18,7 @@ import net.PacketModels.GameOver;
 import net.PacketModels.GameStart;
 import net.PacketModels.LeaderboardEntry;
 import net.PacketModels.LoginResp;
+import net.PacketModels.ReplayInfo;
 import net.PacketModels.RoomInfo;
 import net.PacketModels.RoomUpdate;
 import net.PacketModels.WorldSnapshot;
@@ -242,6 +243,29 @@ public class Main {
             }
 
             @Override
+            public void onReplayList(List<ReplayInfo> replays) {
+                if (replays.isEmpty()) {
+                    JOptionPane.showMessageDialog(window, "Chua co tep replay nao.", "Replay",
+                            JOptionPane.INFORMATION_MESSAGE);
+                    return;
+                }
+                ReplayInfo picked = (ReplayInfo) JOptionPane.showInputDialog(
+                        window, "Chon tran de xem lai:", "Danh sach Replay",
+                        JOptionPane.PLAIN_MESSAGE, null, replays.toArray(), replays.get(0));
+                if (picked != null) {
+                    netRef[0].requestReplayDownload(picked.matchId());
+                }
+            }
+
+            @Override
+            public void onReplayReady(int matchId, int mapId, int modeFlags, List<WorldSnapshot> frames) {
+                gamePanel.startReplayPlayback(matchId, mapId, modeFlags, frames);
+                currentCard[0] = CARD_ARENA;
+                cards.show(root, CARD_ARENA);
+                gamePanel.requestFocusInWindow();
+            }
+
+            @Override
             public void onError(String message) {
                 JOptionPane.showMessageDialog(window, message, "Thong bao", JOptionPane.WARNING_MESSAGE);
             }
@@ -349,6 +373,11 @@ public class Main {
                 } else {
                     net.leaveQueue();
                 }
+            }
+
+            @Override
+            public void onRequestReplays() {
+                net.requestReplayList();
             }
 
             @Override

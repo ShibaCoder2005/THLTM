@@ -82,6 +82,7 @@
 #include "net_udp.h"
 #include "protocol.h"
 #include "rate_limit.h"
+#include "replay.h"
 #include "room.h"
 #include "utils.h"
 
@@ -113,6 +114,8 @@ typedef struct {
     uint8_t           countdown_sec;
     uint8_t           reconnect_grace_sec;
     const char       *server_name;
+    const char       *replay_dir;
+    uint32_t          next_match_id;
     sqlite3          *db;
     session_manager_t sm;
     room_manager_t    rm;
@@ -140,7 +143,7 @@ static void sync_epoll_events(server_ctx_t *ctx, client_session_t *s) {
 
     memset(&ev, 0, sizeof(ev));
     ev.data.fd = s->fd;
-    ev.events = EPOLLIN | (s->conn.wlen > 0 ? EPOLLOUT : 0);
+    ev.events = EPOLLIN | ((s->conn.wlen > 0 || s->replay_fp != NULL) ? EPOLLOUT : 0);
     epoll_ctl(ctx->epoll_fd, EPOLL_CTL_MOD, s->fd, &ev);
 }
 
@@ -152,6 +155,30 @@ static void queue_to_session(server_ctx_t *ctx, client_session_t *s,
         return;
     }
     tcp_conn_queue_frame(&s->conn, opcode, status, s->seq_out++, payload, payload_len);
+    sync_epoll_events(ctx, s);
+}
+
+/* Bơm từng chunk replay (<= 16 KB) vào wbuf khi còn đủ chỗ trống để tránh tràn TCP_CONN_BUF_CAP */
+static void pump_replay_chunks(server_ctx_t *ctx, client_session_t *s) {
+    static uint8_t chunk_buf[sizeof(tcp_replay_chunk_hdr_t) + REPLAY_CHUNK_MAX];
+    const size_t min_free = TCP_HEADER_LEN + sizeof(tcp_replay_chunk_hdr_t) + REPLAY_CHUNK_MAX + 1024u;
+
+    while (s->replay_fp != NULL && (sizeof(s->conn.wbuf) - s->conn.wlen) >= min_free) {
+        size_t n = fread(chunk_buf + sizeof(tcp_replay_chunk_hdr_t), 1u, REPLAY_CHUNK_MAX, s->replay_fp);
+        if (n > 0u) {
+            tcp_replay_chunk_hdr_t chdr;
+            chdr.chunk_idx = htonl(s->replay_chunk_idx++);
+            chdr.data_len = htonl((uint32_t)n);
+            memcpy(chunk_buf, &chdr, sizeof(chdr));
+            tcp_conn_queue_frame(&s->conn, OP_TCP_REPLAY_CHUNK, STATUS_OK, s->seq_out++,
+                                 chunk_buf, (uint32_t)(sizeof(chdr) + n));
+        }
+        if (n < REPLAY_CHUNK_MAX || s->replay_chunk_idx >= s->replay_total_chunks) {
+            fclose(s->replay_fp);
+            s->replay_fp = NULL;
+            break;
+        }
+    }
     sync_epoll_events(ctx, s);
 }
 
@@ -310,6 +337,8 @@ static void finish_battle(server_ctx_t *ctx, battle_session_t *b, uint32_t skip_
         }
     }
 
+    /* Chốt tệp replay trước khi xoá ô trận */
+    replay_rec_finish(&b->rec);
     /* Giữ phòng ở ROOM_FULL (reset ready=0) để hỗ trợ rematch.
      * Nếu có người chơi đang mất kết nối (chưa room_leave vì chờ reconnect B6), gỡ khỏi phòng. */
     room_end_battle(&ctx->rm, room_id);
@@ -430,6 +459,7 @@ static void process_matchmaking(server_ctx_t *ctx, uint64_t now_ms) {
             break;
         }
         battle_set_grace_ms(b, (uint32_t)ctx->reconnect_grace_sec * 1000u);
+        (void)replay_rec_start(&b->rec, ctx->replay_dir, ctx->next_match_id++, b->map_id, b->mode_flags);
 
         memset(&mf_a, 0, sizeof(mf_a));
         mf_a.room_id = htonl(room_id);
@@ -738,6 +768,9 @@ static void dispatch_tcp_frame(server_ctx_t *ctx, client_session_t *s,
                 gs2.countdown_sec = ctx->countdown_sec;
                 battle_session_t *b = battle_start(&ctx->bm, r, ctx->countdown_sec, now_ms);
                 battle_set_grace_ms(b, (uint32_t)ctx->reconnect_grace_sec * 1000u);
+                if (b != NULL) {
+                    (void)replay_rec_start(&b->rec, ctx->replay_dir, ctx->next_match_id++, b->map_id, b->mode_flags);
+                }
 
                 if (s1 != NULL) {
                     s1->state = SESS_IN_BATTLE;
@@ -908,6 +941,57 @@ static void dispatch_tcp_frame(server_ctx_t *ctx, client_session_t *s,
             if (b->paused_mask == 0u) {
                 notify_match_resumed(ctx, b, ctx->countdown_sec);
             }
+            break;
+        }
+
+        case OP_TCP_REPLAY_LIST_REQ: {
+            uint8_t buf[2u + MAX_REPLAY_LIST_ITEMS * sizeof(tcp_replay_info_t)];
+            tcp_replay_info_t items[MAX_REPLAY_LIST_ITEMS];
+            size_t count = replay_list_dir(ctx->replay_dir, items, MAX_REPLAY_LIST_ITEMS);
+            uint16_t count_net = htons((uint16_t)count);
+
+            memcpy(buf, &count_net, sizeof(count_net));
+            if (count > 0u) {
+                memcpy(buf + sizeof(count_net), items, count * sizeof(items[0]));
+            }
+            queue_to_session(ctx, s, OP_TCP_REPLAY_LIST_RESP, STATUS_OK,
+                             buf, (uint32_t)(sizeof(count_net) + count * sizeof(items[0])));
+            break;
+        }
+
+        case OP_TCP_REPLAY_DOWNLOAD_REQ: {
+            tcp_replay_req_t req;
+            tcp_replay_meta_t meta;
+            uint32_t match_id;
+            uint32_t total_bytes = 0u;
+            uint32_t total_chunks = 0u;
+            FILE *fp;
+
+            if (hdr->length != sizeof(req)) {
+                queue_to_session(ctx, s, OP_TCP_REPLAY_META, STATUS_ERR_INVALID, NULL, 0);
+                break;
+            }
+            memcpy(&req, payload, sizeof(req));
+            match_id = ntohl(req.match_id);
+
+            if (s->replay_fp != NULL) {
+                fclose(s->replay_fp);
+                s->replay_fp = NULL;
+            }
+            fp = replay_open_download(ctx->replay_dir, match_id, &total_bytes, &total_chunks);
+            if (fp == NULL) {
+                queue_to_session(ctx, s, OP_TCP_REPLAY_META, STATUS_ERR_NOT_FOUND, NULL, 0);
+                break;
+            }
+            s->replay_fp = fp;
+            s->replay_chunk_idx = 0u;
+            s->replay_total_chunks = total_chunks;
+
+            meta.match_id = htonl(match_id);
+            meta.total_bytes = htonl(total_bytes);
+            meta.total_chunks = htonl(total_chunks);
+            queue_to_session(ctx, s, OP_TCP_REPLAY_META, STATUS_OK, &meta, sizeof(meta));
+            pump_replay_chunks(ctx, s);
             break;
         }
 
@@ -1095,6 +1179,9 @@ static void tick_all_battles(server_ctx_t *ctx, uint64_t now_ms) {
             b->pause_notify_mask = 0u;
         }
         battle_pack_snapshot(b, &snap);
+        if (b->paused_mask == 0u) {
+            replay_rec_append(&b->rec, &snap);
+        }
 
         for (p = 0; p < MAX_PLAYERS_PER_ROOM; p++) {
             if (b->players[p].udp_bound) {
@@ -1137,6 +1224,7 @@ int main(int argc, char **argv) {
     uint16_t udp_port = UDP_PORT_DEFAULT;
     uint16_t disc_port = DISCOVERY_PORT_DEFAULT;
     const char *server_name = "BKPvP-Arena-LAN";
+    const char *replay_dir = "data/replays";
     const char *db_path = "data/bkpvp.db";
     uint8_t countdown_sec = ROOM_DEFAULT_COUNTDOWN;
     uint8_t reconnect_grace_sec = DEFAULT_RECONNECT_GRACE_SEC;
@@ -1160,6 +1248,8 @@ int main(int argc, char **argv) {
             disc_port = (uint16_t)atoi(argv[++i]);
         } else if (strcmp(argv[i], "--server-name") == 0 && i + 1 < argc) {
             server_name = argv[++i];
+        } else if (strcmp(argv[i], "--replay-dir") == 0 && i + 1 < argc) {
+            replay_dir = argv[++i];
         } else if (strcmp(argv[i], "--db") == 0 && i + 1 < argc) {
             db_path = argv[++i];
         } else if (strcmp(argv[i], "--countdown") == 0 && i + 1 < argc) {
@@ -1203,6 +1293,9 @@ int main(int argc, char **argv) {
     ctx.countdown_sec = countdown_sec;
     ctx.reconnect_grace_sec = reconnect_grace_sec;
     ctx.server_name = server_name;
+    ctx.replay_dir = replay_dir;
+    (void)replay_ensure_dir(ctx.replay_dir);
+    ctx.next_match_id = replay_next_match_id(ctx.replay_dir);
 
     sess_mgr_init(&ctx.sm);
     room_mgr_init(&ctx.rm);
@@ -1325,9 +1418,15 @@ int main(int argc, char **argv) {
                     }
                 }
                 if ((evf & EPOLLOUT) != 0) {
+                    if (s->replay_fp != NULL) {
+                        pump_replay_chunks(&ctx, s);
+                    }
                     if (tcp_conn_flush(&s->conn) == TCP_IO_ERR) {
                         disconnect_client(&ctx, s);
                         continue;
+                    }
+                    if (s->replay_fp != NULL) {
+                        pump_replay_chunks(&ctx, s);
                     }
                     sync_epoll_events(&ctx, s);
                 }
@@ -1355,6 +1454,9 @@ int main(int argc, char **argv) {
     }
 
     /* ---- [9.5] dọn dẹp khi nhận tín hiệu dừng ---- */
+    for (i = 0; i < (int)MAX_ROOMS; i++) {
+        replay_rec_finish(&ctx.bm.sessions[i].rec);
+    }
     sess_mgr_free_all(&ctx.sm);
     if (ctx.disc_fd >= 0) {
         close(ctx.disc_fd);

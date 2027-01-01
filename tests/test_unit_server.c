@@ -65,6 +65,7 @@
 #include "net_tcp.h"
 #include "protocol.h"
 #include "rate_limit.h"
+#include "replay.h"
 #include "room.h"
 #include "utils.h"
 
@@ -884,6 +885,46 @@ static void test_reconnect(void) {
     printf("[PASS] reconnect\n");
 }
 
+static void test_replay(void) {
+    const char *dir = "/tmp/bkpvp_unit_replays";
+    replay_recorder_t rec;
+    world_snapshot_pkt_t snap;
+    tcp_replay_info_t items[4];
+    size_t n;
+    uint32_t total_bytes = 0u, total_chunks = 0u;
+    FILE *fp;
+    uint32_t i;
+
+    memset(&rec, 0, sizeof(rec));
+    CHECK(replay_ensure_dir(dir) == 0);
+    CHECK(replay_rec_start(&rec, dir, 7u, MAP_VOLCANO_LAVA, MODE_DOUBLE_DAMAGE) == 0);
+    for (i = 1u; i <= 500u; i++) {
+        memset(&snap, 0, sizeof(snap));
+        snap.server_tick = htonl(i);
+        snap.map_id = MAP_VOLCANO_LAVA;
+        snap.mode_flags = MODE_DOUBLE_DAMAGE;
+        replay_rec_append(&rec, &snap);
+    }
+    replay_rec_finish(&rec);
+    CHECK(rec.fp == NULL);
+
+    n = replay_list_dir(dir, items, 4u);
+    CHECK(n >= 1u);
+    CHECK(ntohl(items[0].match_id) == 7u);
+    CHECK(ntohl(items[0].frame_count) == 500u);
+    CHECK(ntohl(items[0].total_bytes) == 16u + 500u * 64u);
+
+    fp = replay_open_download(dir, 7u, &total_bytes, &total_chunks);
+    CHECK(fp != NULL);
+    CHECK(total_bytes == 16u + 500u * 64u);
+    CHECK(total_chunks == 2u);
+    fclose(fp);
+
+    CHECK(replay_open_download(dir, 99999u, &total_bytes, &total_chunks) == NULL);
+    remove("/tmp/bkpvp_unit_replays/match_7.rep");
+    printf("[PASS] replay\n");
+}
+
 int main(void) {
     test_utils();
     test_net_tcp();
@@ -895,6 +936,7 @@ int main(void) {
     test_spectator();
     test_matchmaking();
     test_reconnect();
+    test_replay();
     printf("ALL TESTS PASSED (%d checks)\n", g_checks);
     return 0;
 }

@@ -184,6 +184,7 @@ battle_session_t *battle_start(battle_manager_t *bm, const room_t *room,
 }
 
 void battle_remove(battle_session_t *b) {
+    replay_rec_finish(&b->rec);
     memset(b, 0, sizeof(*b));
 }
 

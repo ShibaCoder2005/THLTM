@@ -77,6 +77,10 @@ client_session_t *sess_add(session_manager_t *sm, int fd) {
 }
 
 void sess_remove(client_session_t *s) {
+    if (s->replay_fp != NULL) {
+        fclose(s->replay_fp);
+        s->replay_fp = NULL;
+    }
     close(s->fd);
     memset(s, 0, sizeof(*s));
     s->fd = -1;

@@ -52,6 +52,7 @@ public final class Protocol {
     public static final int MAX_ROOMS = 20;
     public static final int MAX_SPECTATORS_PER_BATTLE = 4;
     public static final int SLOT_SPECTATOR = 0xFF;
+    public static final int REPLAY_CHUNK_MAX = 16384;
     public static final int MAX_PROJECTILES = 4;
     public static final int STICKY_LATCH_FRAMES = 3;
     public static final int HEARTBEAT_INTERVAL_MS = 500;
@@ -165,6 +166,11 @@ public final class Protocol {
     public static final int OP_TCP_RECONNECT_RESP = 0x27;
     public static final int OP_TCP_MATCH_PAUSED = 0x28;
     public static final int OP_TCP_MATCH_RESUMED = 0x29;
+    public static final int OP_TCP_REPLAY_LIST_REQ = 0x2A;
+    public static final int OP_TCP_REPLAY_LIST_RESP = 0x2B;
+    public static final int OP_TCP_REPLAY_DOWNLOAD_REQ = 0x2C;
+    public static final int OP_TCP_REPLAY_META = 0x2D;
+    public static final int OP_TCP_REPLAY_CHUNK = 0x2E;
 
     public static final int OP_TCP_SURRENDER_REQ = 0x30;
     public static final int OP_TCP_GAME_OVER = 0x31;

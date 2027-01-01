@@ -263,6 +263,11 @@
 
 #define DEFAULT_RECONNECT_GRACE_SEC 0u /* Mặc định 0 (tương thích ngược E2E); bật qua --reconnect-grace-sec */
 
+/* Hệ thống Replay trận đấu qua TCP chunked transfer (B7) */
+#define REPLAY_CHUNK_MAX        16384u
+#define MAX_REPLAY_LIST_ITEMS   10u
+#define MAX_REPLAY_FRAMES       18000u /* 5 phút x 60Hz */
+
 /* ============================================================
  * 4. DANH MUC OPCODE
  * ============================================================ */
@@ -320,6 +325,13 @@ typedef enum {
     OP_TCP_RECONNECT_RESP       = 0x27,
     OP_TCP_MATCH_PAUSED         = 0x28,
     OP_TCP_MATCH_RESUMED        = 0x29,
+
+    /* TCP: Hệ thống Replay trận đấu (B7: 0x2A..0x2E) */
+    OP_TCP_REPLAY_LIST_REQ      = 0x2A,
+    OP_TCP_REPLAY_LIST_RESP     = 0x2B,
+    OP_TCP_REPLAY_DOWNLOAD_REQ  = 0x2C,
+    OP_TCP_REPLAY_META          = 0x2D,
+    OP_TCP_REPLAY_CHUNK         = 0x2E,
 
     /* TCP: Kết thúc trận, Elo, xếp hạng, chat (0x30..0x3F) */
     OP_TCP_SURRENDER_REQ    = 0x30,
@@ -616,6 +628,34 @@ typedef struct {
     uint8_t reserved[3];
 } tcp_match_resumed_t;
 
+/* C -> S  REPLAY_DOWNLOAD_REQ : 4 byte */
+typedef struct {
+    uint32_t match_id;
+} tcp_replay_req_t;
+
+/* S -> C  REPLAY_LIST_RESP : count(2B BE) + count x 16 byte */
+typedef struct {
+    uint32_t match_id;
+    uint8_t  map_id;
+    uint8_t  mode_flags;
+    uint8_t  reserved[2];
+    uint32_t frame_count;
+    uint32_t total_bytes;
+} tcp_replay_info_t;
+
+/* S -> C  REPLAY_META : 12 byte */
+typedef struct {
+    uint32_t match_id;
+    uint32_t total_bytes;
+    uint32_t total_chunks;
+} tcp_replay_meta_t;
+
+/* S -> C  REPLAY_CHUNK header : 8 byte + data_len byte (<= REPLAY_CHUNK_MAX) */
+typedef struct {
+    uint32_t chunk_idx;
+    uint32_t data_len;
+} tcp_replay_chunk_hdr_t;
+
 #pragma pack(pop)
 
 /*
@@ -647,5 +687,9 @@ PROTO_STATIC_ASSERT(sizeof(tcp_match_found_t) == 36,   tcp_match_found_36);
 PROTO_STATIC_ASSERT(sizeof(tcp_reconnect_req_t) == 4,  tcp_recon_req_4);
 PROTO_STATIC_ASSERT(sizeof(tcp_match_paused_t) == 4,   tcp_match_paused_4);
 PROTO_STATIC_ASSERT(sizeof(tcp_match_resumed_t) == 4,  tcp_match_resumed_4);
+PROTO_STATIC_ASSERT(sizeof(tcp_replay_req_t) == 4,      tcp_replay_req_4);
+PROTO_STATIC_ASSERT(sizeof(tcp_replay_info_t) == 16,    tcp_replay_info_16);
+PROTO_STATIC_ASSERT(sizeof(tcp_replay_meta_t) == 12,    tcp_replay_meta_12);
+PROTO_STATIC_ASSERT(sizeof(tcp_replay_chunk_hdr_t) == 8, tcp_replay_chdr_8);
 
 #endif /* THLTM_PROTOCOL_H */

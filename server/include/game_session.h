@@ -49,6 +49,7 @@
 
 #include "map_mode.h"
 #include "protocol.h"
+#include "replay.h"
 #include "room.h"
 #include "utils.h"
 
@@ -129,6 +130,9 @@ typedef struct {
     uint8_t          pause_notify_mask;  /* bit 0/1: cần báo MATCH_PAUSED sau tick */
     uint32_t         grace_ms;           /* 0 = xử thua ngay; >0 = chờ nối lại */
     uint64_t         pause_deadline_ms;
+
+    /* Bộ ghi replay trận đấu (B7) */
+    replay_recorder_t rec;
 
     /* Kết quả khi finished == 1 */
     uint32_t         winner_user_id;   /* 0 nếu hoà */

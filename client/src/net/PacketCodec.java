@@ -167,6 +167,43 @@ public final class PacketCodec {
         return ByteBuffer.allocate(4).order(ByteOrder.BIG_ENDIAN).putInt(sessionToken).array();
     }
 
+    public static byte[] encodeReplayDownloadReq(int matchId) {
+        return ByteBuffer.allocate(4).order(ByteOrder.BIG_ENDIAN).putInt(matchId).array();
+    }
+
+    public static List<PacketModels.ReplayInfo> decodeReplayList(byte[] payload) {
+        List<PacketModels.ReplayInfo> list = new ArrayList<>();
+        if (payload.length < 2) {
+            return list;
+        }
+        ByteBuffer buf = wrapBe(payload);
+        int count = buf.getShort() & 0xFFFF;
+        for (int i = 0; i < count && buf.remaining() >= 16; i++) {
+            int matchId = buf.getInt();
+            int mapId = buf.get() & 0xFF;
+            int modeFlags = buf.get() & 0xFF;
+            buf.getShort(); // reserved
+            int frameCount = buf.getInt();
+            int totalBytes = buf.getInt();
+            list.add(new PacketModels.ReplayInfo(matchId, mapId, modeFlags, frameCount, totalBytes));
+        }
+        return list;
+    }
+
+    public static PacketModels.ReplayMeta decodeReplayMeta(byte[] payload) {
+        ByteBuffer buf = wrapBe(payload);
+        return new PacketModels.ReplayMeta(buf.getInt(), buf.getInt(), buf.getInt());
+    }
+
+    public static PacketModels.ReplayChunk decodeReplayChunk(byte[] payload) {
+        ByteBuffer buf = wrapBe(payload);
+        int chunkIdx = buf.getInt();
+        int dataLen = buf.getInt();
+        byte[] data = new byte[Math.max(0, Math.min(dataLen, buf.remaining()))];
+        buf.get(data);
+        return new PacketModels.ReplayChunk(chunkIdx, data);
+    }
+
     public static int decodeRoomId(byte[] payload) {
         return wrapBe(payload).getInt();
     }

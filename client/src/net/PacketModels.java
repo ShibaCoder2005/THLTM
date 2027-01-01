@@ -54,6 +54,20 @@ public final class PacketModels {
     public record MatchFound(int roomId, String opponentName) {
     }
 
+    public record ReplayInfo(int matchId, int mapId, int modeFlags, int frameCount, int totalBytes) {
+        @Override
+        public String toString() {
+            return String.format("Match #%d (%s, %d frames, %d B)",
+                    matchId, Protocol.mapName(mapId), frameCount, totalBytes);
+        }
+    }
+
+    public record ReplayMeta(int matchId, int totalBytes, int totalChunks) {
+    }
+
+    public record ReplayChunk(int chunkIdx, byte[] data) {
+    }
+
     public record RoomUpdate(
             int roomId,
             String roomName,
