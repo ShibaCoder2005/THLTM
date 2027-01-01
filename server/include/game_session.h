@@ -97,25 +97,36 @@ typedef struct {
     int16_t life_ticks;
 } battle_proj_t;
 
+/* Một khán giả trong trận (tách biệt hoàn toàn khỏi players[2] - B1) */
+typedef struct {
+    uint8_t            active;
+    uint32_t           user_id;
+    uint32_t           session_token;   /* luôn bật SPECTATOR_TOKEN_BIT */
+    uint8_t            udp_bound;
+    struct sockaddr_in udp_addr;
+    uint64_t           last_udp_seen_ms;
+} spectator_slot_t;
+
 /* Toàn bộ dữ liệu của một trận (tối đa 20 trận, mảng tĩnh) */
 typedef struct {
-    uint8_t       active;
-    uint8_t       finished;
-    uint32_t      room_id;
-    uint8_t       map_id;
-    uint8_t       mode_flags;
-    arena_map_t   map;
-    uint32_t      server_tick;
-    uint32_t      countdown_ticks;
-    uint32_t      battle_elapsed_ticks;
-    uint64_t      start_ms;
-    uint16_t      snapshot_seq;
-    battle_slot_t players[MAX_PLAYERS_PER_ROOM];
-    battle_proj_t projs[MAX_PROJECTILES];
+    uint8_t          active;
+    uint8_t          finished;
+    uint32_t         room_id;
+    uint8_t          map_id;
+    uint8_t          mode_flags;
+    arena_map_t      map;
+    uint32_t         server_tick;
+    uint32_t         countdown_ticks;
+    uint32_t         battle_elapsed_ticks;
+    uint64_t         start_ms;
+    uint16_t         snapshot_seq;
+    battle_slot_t    players[MAX_PLAYERS_PER_ROOM];
+    battle_proj_t    projs[MAX_PROJECTILES];
+    spectator_slot_t spectators[MAX_SPECTATORS_PER_BATTLE];
 
     /* Kết quả khi finished == 1 */
-    uint32_t      winner_user_id;   /* 0 nếu hoà */
-    uint8_t       end_reason;       /* END_REASON_* */
+    uint32_t         winner_user_id;   /* 0 nếu hoà */
+    uint8_t          end_reason;       /* END_REASON_* */
 } battle_session_t;
 
 typedef struct {
@@ -131,6 +142,14 @@ void              battle_remove(battle_session_t *b);
 battle_session_t *battle_find_by_token(battle_manager_t *bm, uint32_t session_token,
                                        battle_slot_t **out_slot);
 battle_session_t *battle_find_by_user(battle_manager_t *bm, uint32_t user_id);
+battle_session_t *battle_find_by_room(battle_manager_t *bm, uint32_t room_id);
+
+uint8_t           battle_add_spectator(battle_session_t *b, uint32_t user_id,
+                                       uint64_t now_ms, uint32_t *out_token);
+void              battle_remove_spectator(battle_manager_t *bm, uint32_t user_id);
+battle_session_t *battle_find_spectator_by_token(battle_manager_t *bm,
+                                                 uint32_t session_token,
+                                                 spectator_slot_t **out_spec);
 
 void battle_handle_udp(battle_manager_t *bm,
                        int udp_fd,

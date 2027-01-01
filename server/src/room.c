@@ -296,7 +296,8 @@ uint8_t room_set_ready(room_manager_t *mgr,
          * Token dùng rand(): P1 số chẵn >= 2, P2 = P1 + 1. Khác nhau và khác 0.
          * Token quyết định slot trên kênh UDP.
          */
-        uint32_t token = 2u + ((uint32_t)rand() & ~1u);
+        /* Giữ bit 31 = 0 để không bao giờ trùng không gian token khán giả (SPECTATOR_TOKEN_BIT) */
+        uint32_t token = 2u + ((uint32_t)rand() & 0x3FFFFFFEu);
 
         r->status = ROOM_IN_BATTLE;
         r->player_tokens[0] = token;

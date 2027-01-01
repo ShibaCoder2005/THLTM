@@ -50,6 +50,8 @@ public final class Protocol {
     public static final int LOBBY_CHAT_HISTORY_MAX = 30;
 
     public static final int MAX_ROOMS = 20;
+    public static final int MAX_SPECTATORS_PER_BATTLE = 4;
+    public static final int SLOT_SPECTATOR = 0xFF;
     public static final int MAX_PROJECTILES = 4;
     public static final int STICKY_LATCH_FRAMES = 3;
     public static final int HEARTBEAT_INTERVAL_MS = 500;
@@ -127,6 +129,7 @@ public final class Protocol {
     public static final int STATUS_ERR_BAD_STATE = 8;
     public static final int STATUS_ERR_INTERNAL = 9;
     public static final int STATUS_ERR_RATE_LIMIT = 10;
+    public static final int STATUS_ERR_SPEC_FULL = 11;
 
     /* Opcode TCP */
     public static final int OP_TCP_REGISTER_REQ = 0x01;
@@ -148,6 +151,9 @@ public final class Protocol {
     public static final int OP_TCP_ROOM_UPDATE = 0x17;
     public static final int OP_TCP_ROOM_READY_REQ = 0x18;
     public static final int OP_TCP_GAME_START = 0x19;
+    public static final int OP_TCP_SPECTATE_REQ = 0x1A;
+    public static final int OP_TCP_SPECTATE_RESP = 0x1B;
+    public static final int OP_TCP_SPECTATE_LEAVE_REQ = 0x1C;
 
     public static final int OP_TCP_SURRENDER_REQ = 0x30;
     public static final int OP_TCP_GAME_OVER = 0x31;
@@ -219,6 +225,7 @@ public final class Protocol {
             case STATUS_ERR_NOT_FOUND -> "Khong tim thay phong / tai khoan";
             case STATUS_ERR_BAD_STATE -> "Thao tac khong hop le o trang thai hien tai";
             case STATUS_ERR_RATE_LIMIT -> "Gui qua nhanh, vui long thu lai sau";
+            case STATUS_ERR_SPEC_FULL -> "Tran dau da du 4 khan gia";
             default -> "Loi noi bo server";
         };
     }

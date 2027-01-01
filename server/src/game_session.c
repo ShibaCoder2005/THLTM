@@ -52,6 +52,7 @@
 #include "game_session.h"
 
 #include <arpa/inet.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "net_udp.h"
@@ -222,6 +223,95 @@ battle_session_t *battle_find_by_user(battle_manager_t *bm, uint32_t user_id) {
     return NULL;
 }
 
+battle_session_t *battle_find_by_room(battle_manager_t *bm, uint32_t room_id) {
+    size_t i;
+
+    for (i = 0; i < MAX_ROOMS; i++) {
+        battle_session_t *b = &bm->sessions[i];
+        if (b->active && !b->finished && b->room_id == room_id) {
+            return b;
+        }
+    }
+    return NULL;
+}
+
+battle_session_t *battle_find_spectator_by_token(battle_manager_t *bm,
+                                                 uint32_t session_token,
+                                                 spectator_slot_t **out_spec) {
+    size_t i, s;
+
+    *out_spec = NULL;
+    if ((session_token & SPECTATOR_TOKEN_BIT) == 0u) {
+        return NULL;
+    }
+    for (i = 0; i < MAX_ROOMS; i++) {
+        battle_session_t *b = &bm->sessions[i];
+        if (!b->active) {
+            continue;
+        }
+        for (s = 0; s < MAX_SPECTATORS_PER_BATTLE; s++) {
+            if (b->spectators[s].active && b->spectators[s].session_token == session_token) {
+                *out_spec = &b->spectators[s];
+                return b;
+            }
+        }
+    }
+    return NULL;
+}
+
+uint8_t battle_add_spectator(battle_session_t *b, uint32_t user_id,
+                               uint64_t now_ms, uint32_t *out_token) {
+    size_t s;
+    size_t free_idx = MAX_SPECTATORS_PER_BATTLE;
+    static uint32_t s_spec_seq = 1u;
+
+    if (b == NULL || !b->active || b->finished) {
+        return STATUS_ERR_BAD_STATE;
+    }
+    if (b->players[0].user_id == user_id || b->players[1].user_id == user_id) {
+        return STATUS_ERR_BAD_STATE;
+    }
+    for (s = 0; s < MAX_SPECTATORS_PER_BATTLE; s++) {
+        if (b->spectators[s].active) {
+            if (b->spectators[s].user_id == user_id) {
+                return STATUS_ERR_BAD_STATE;
+            }
+        } else if (free_idx == MAX_SPECTATORS_PER_BATTLE) {
+            free_idx = s;
+        }
+    }
+    if (free_idx == MAX_SPECTATORS_PER_BATTLE) {
+        return STATUS_ERR_SPEC_FULL;
+    }
+
+    memset(&b->spectators[free_idx], 0, sizeof(b->spectators[free_idx]));
+    b->spectators[free_idx].active = 1u;
+    b->spectators[free_idx].user_id = user_id;
+    /* Sinh token độc nhất có bit 31 = 1 (chỉ đọc) */
+    b->spectators[free_idx].session_token =
+        SPECTATOR_TOKEN_BIT | ((s_spec_seq++ & 0xFFFFu) << 8) | ((uint32_t)rand() & 0xFFu);
+    b->spectators[free_idx].last_udp_seen_ms = now_ms;
+    *out_token = b->spectators[free_idx].session_token;
+    return STATUS_OK;
+}
+
+void battle_remove_spectator(battle_manager_t *bm, uint32_t user_id) {
+    size_t i, s;
+
+    for (i = 0; i < MAX_ROOMS; i++) {
+        battle_session_t *b = &bm->sessions[i];
+        if (!b->active) {
+            continue;
+        }
+        for (s = 0; s < MAX_SPECTATORS_PER_BATTLE; s++) {
+            if (b->spectators[s].active && b->spectators[s].user_id == user_id) {
+                memset(&b->spectators[s], 0, sizeof(b->spectators[s]));
+                return;
+            }
+        }
+    }
+}
+
 /* ══════════════════════════════════════════════════════════════════════════
  *  [3] GÓI UDP TỪ CLIENT (chỉ ghi nhớ, chưa mô phỏng)
  * ══════════════════════════════════════════════════════════════════════════ */
@@ -255,6 +345,26 @@ void battle_handle_udp(battle_manager_t *bm,
                        uint64_t now_ms) {
     battle_session_t *b;
     battle_slot_t *slot;
+
+    /* Luồng khán giả (token bật SPECTATOR_TOKEN_BIT): CHỈ ĐỌC */
+    if ((hdr_host->session_token & SPECTATOR_TOKEN_BIT) != 0u) {
+        spectator_slot_t *spec = NULL;
+        b = battle_find_spectator_by_token(bm, hdr_host->session_token, &spec);
+        if (b == NULL || b->finished || spec == NULL) {
+            return;
+        }
+        if (hdr_host->opcode == OP_UDP_HANDSHAKE) {
+            spec->udp_bound = 1u;
+            spec->udp_addr = *src;
+            spec->last_udp_seen_ms = now_ms;
+            net_udp_send_packet(udp_fd, src, OP_UDP_HANDSHAKE_ACK, hdr_host->seq,
+                                hdr_host->session_token, NULL, 0);
+        } else if (hdr_host->opcode == OP_UDP_HEARTBEAT && spec->udp_bound) {
+            spec->last_udp_seen_ms = now_ms;
+        }
+        /* Mọi gói OP_UDP_INPUT / OP_UDP_EMOTE từ khán giả bị bỏ qua hoàn toàn */
+        return;
+    }
 
     b = battle_find_by_token(bm, hdr_host->session_token, &slot);
     if (b == NULL || b->finished) {
@@ -542,6 +652,17 @@ void battle_tick(battle_session_t *b, uint64_t now_ms) {
     }
 
     b->server_tick++;
+
+    /* Thu hồi khán giả im lặng UDP quá hạn (tuyệt đối không ảnh hưởng trận chính) */
+    {
+        size_t s;
+        for (s = 0; s < MAX_SPECTATORS_PER_BATTLE; s++) {
+            if (b->spectators[s].active &&
+                now_ms > b->spectators[s].last_udp_seen_ms + UDP_TIMEOUT_MS) {
+                b->spectators[s].udp_bound = 0u;
+            }
+        }
+    }
 
     /* [1] mất mạng: kể cả người chưa từng handshake. Cả hai mất thì hoà. */
     p0_dead = (now_ms > b->players[0].last_udp_seen_ms + UDP_TIMEOUT_MS);

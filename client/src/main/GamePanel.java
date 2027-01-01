@@ -116,6 +116,7 @@ public class GamePanel extends JPanel implements Runnable {
 
     /* Trạng thái chế độ online */
     public boolean onlineMode = false;
+    public boolean onlineSpectator = false;
     public int onlineButtons = 0;
     public int onlineModeFlags = 0;
     public int onlineRemainingSec = 0;
@@ -189,6 +190,7 @@ public class GamePanel extends JPanel implements Runnable {
 
     public void startOnlineMatch(GameStart start, String p1Name, String p2Name) {
         onlineMode = true;
+        onlineSpectator = (start.yourSlot() == Protocol.SLOT_SPECTATOR);
         onlineButtons = 0;
         onlineModeFlags = start.modeFlags();
         onlineRemainingSec = (start.modeFlags() & Protocol.MODE_SUDDEN_DEATH) != 0 ? Protocol.SUDDEN_DEATH_SEC : 0;
@@ -233,24 +235,38 @@ public class GamePanel extends JPanel implements Runnable {
     }
 
     public void onlineLatch(int btnBit) {
+        if (onlineSpectator) {
+            return;
+        }
         if (netManager != null) {
             netManager.latchAction(btnBit);
         }
     }
 
     public void onlineSendEmote(int emoteId) {
+        if (onlineSpectator) {
+            return;
+        }
         if (netManager != null) {
             netManager.sendEmote(emoteId);
         }
     }
 
     public void onlineSurrender() {
+        if (onlineSpectator) {
+            onlineBackToLobby();
+            return;
+        }
         if (netManager != null && gameState == playState) {
             netManager.surrender();
         }
     }
 
     public void onlineRequestRematch() {
+        if (onlineSpectator) {
+            onlineBackToLobby();
+            return;
+        }
         if (onlineCallbacks != null) {
             onlineCallbacks.onRematchReady();
         }
@@ -258,6 +274,7 @@ public class GamePanel extends JPanel implements Runnable {
 
     public void onlineBackToLobby() {
         onlineMode = false;
+        onlineSpectator = false;
         onlineButtons = 0;
         if (onlineCallbacks != null) {
             onlineCallbacks.onBackToLobby();

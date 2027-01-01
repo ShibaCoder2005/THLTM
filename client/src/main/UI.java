@@ -109,6 +109,14 @@ public class UI {
         g2.setColor(new Color(140, 255, 160));
         g2.drawString("Ping: " + ping + " ms", gp.screenWidth - gp.tileSize * 3, gp.screenHeight - 16);
 
+        if (gp.onlineSpectator) {
+            String specTag = "[SPECTATING - ESC: Thoat]";
+            g2.setFont(g2.getFont().deriveFont(Font.BOLD, 22f));
+            int sx = getXforCenteredText(specTag);
+            g2.setColor(new Color(255, 220, 120));
+            g2.drawString(specTag, sx, gp.screenHeight - 16);
+        }
+
         if ((gp.onlineModeFlags & Protocol.MODE_SUDDEN_DEATH) != 0) {
             String timer = gp.onlineRemainingSec + "s";
             g2.setFont(g2.getFont().deriveFont(Font.BOLD, 42f));
@@ -294,6 +302,15 @@ public class UI {
         }
 
         g2.setFont(g2.getFont().deriveFont(50f));
+        if (gp.onlineMode && gp.onlineSpectator) {
+            text = "Back";
+            x = getXforCenteredText(text);
+            y += gp.tileSize * 3;
+            g2.setColor(Color.white);
+            g2.drawString(text, x, y);
+            g2.drawString(">", x - 40, y);
+            return;
+        }
         text = gp.onlineMode ? "Ready" : "Dau lai";
         x = getXforCenteredText(text);
         y += gp.tileSize * 3;

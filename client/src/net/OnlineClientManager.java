@@ -107,6 +107,7 @@ public class OnlineClientManager {
     private RoomUpdate currentRoom;
     private GameStart currentMatch;
     private boolean inRoom = false;
+    private boolean spectating = false;
 
     public OnlineClientManager(Listener listener) {
         this.listener = listener;
@@ -121,6 +122,10 @@ public class OnlineClientManager {
 
     public boolean isConnected() {
         return tcp != null && tcp.isConnected();
+    }
+
+    public boolean isSpectating() {
+        return spectating;
     }
 
     public LoginResp getCurrentUser() {
@@ -154,6 +159,7 @@ public class OnlineClientManager {
     public void logout() {
         stopUdp();
         inRoom = false;
+        spectating = false;
         currentRoom = null;
         currentUser = null;
         sendSafe(Protocol.OP_TCP_LOGOUT_REQ, null);
@@ -185,6 +191,17 @@ public class OnlineClientManager {
 
     public void surrender() {
         sendSafe(Protocol.OP_TCP_SURRENDER_REQ, null);
+    }
+
+    public void spectateRoom(int roomId) {
+        sendSafe(Protocol.OP_TCP_SPECTATE_REQ, PacketCodec.encodeRoomId(roomId));
+    }
+
+    public void leaveSpectate() {
+        stopUdp();
+        spectating = false;
+        currentMatch = null;
+        sendSafe(Protocol.OP_TCP_SPECTATE_LEAVE_REQ, null);
     }
 
     public void requestLeaderboard() {
@@ -232,6 +249,7 @@ public class OnlineClientManager {
             tcp = null;
         }
         inRoom = false;
+        spectating = false;
         currentRoom = null;
         currentMatch = null;
     }
@@ -321,8 +339,21 @@ public class OnlineClientManager {
                 if (st == Protocol.STATUS_OK && pl.length == 16) {
                     GameStart start = PacketCodec.decodeGameStart(pl);
                     currentMatch = start;
+                    spectating = false;
                     startUdp(start);
                     SwingUtilities.invokeLater(() -> listener.onGameStart(start));
+                }
+            }
+            case Protocol.OP_TCP_SPECTATE_RESP -> {
+                if (st == Protocol.STATUS_OK && pl.length == 16) {
+                    GameStart start = PacketCodec.decodeGameStart(pl);
+                    currentMatch = start;
+                    spectating = true;
+                    inRoom = false;
+                    startUdp(start);
+                    SwingUtilities.invokeLater(() -> listener.onGameStart(start));
+                } else if (st != Protocol.STATUS_OK) {
+                    SwingUtilities.invokeLater(() -> listener.onError(Protocol.statusMessage(st)));
                 }
             }
             case Protocol.OP_TCP_GAME_OVER -> {

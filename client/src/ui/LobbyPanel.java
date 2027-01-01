@@ -61,6 +61,7 @@ public class LobbyPanel extends JPanel {
         void onRefreshRooms();
         void onCreateRoom(String name, int mapId, int modeFlags);
         void onJoinRoom(int roomId);
+        void onSpectateRoom(int roomId);
         void onLeaderboard();
         void onSendLobbyChat(String text);
         void onLogout();
@@ -94,11 +95,13 @@ public class LobbyPanel extends JPanel {
         JButton refreshBtn = new JButton("Lam moi");
         JButton createBtn = new JButton("Tao phong");
         JButton joinBtn = new JButton("Vao phong");
+        JButton watchBtn = new JButton("Xem tran");
         JButton lbBtn = new JButton("Bang xep hang");
         JButton logoutBtn = new JButton("Dang xuat");
         topBtns.add(refreshBtn);
         topBtns.add(createBtn);
         topBtns.add(joinBtn);
+        topBtns.add(watchBtn);
         topBtns.add(lbBtn);
         topBtns.add(logoutBtn);
         top.add(topBtns, BorderLayout.EAST);
@@ -135,6 +138,15 @@ public class LobbyPanel extends JPanel {
                 actions.onJoinRoom(rid);
             } else {
                 JOptionPane.showMessageDialog(this, "Hay chon 1 phong trong danh sach.");
+            }
+        });
+        watchBtn.addActionListener(e -> {
+            int row = roomTable.getSelectedRow();
+            if (row >= 0) {
+                int rid = (Integer) roomModel.getValueAt(row, 0);
+                actions.onSpectateRoom(rid);
+            } else {
+                JOptionPane.showMessageDialog(this, "Hay chon 1 phong dang dau de xem.");
             }
         });
         lbBtn.addActionListener(e -> actions.onLeaderboard());

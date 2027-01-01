@@ -50,10 +50,11 @@
  *   Mất kết nối TCP ở bất kỳ trạng thái nào: xoá phiên (xem disconnect_client trong main.c).
  */
 typedef enum {
-    SESS_UNAUTH    = 0,
-    SESS_IN_LOBBY  = 1,
-    SESS_IN_ROOM   = 2,
-    SESS_IN_BATTLE = 3
+    SESS_UNAUTH     = 0,
+    SESS_IN_LOBBY   = 1,
+    SESS_IN_ROOM    = 2,
+    SESS_IN_BATTLE  = 3,
+    SESS_SPECTATING = 4
 } session_state_t;
 
 /* Một ô trong bảng phiên: 1 kết nối TCP = 1 client_session_t */

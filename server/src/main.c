@@ -246,6 +246,23 @@ static void finish_battle(server_ctx_t *ctx, battle_session_t *b, uint32_t skip_
         s2->state = SESS_IN_ROOM;
     }
 
+    /* Gửi GAME_OVER cho khán giả (KHÔNG gửi ELO_UPDATE), trả về sảnh */
+    {
+        size_t si;
+        for (si = 0; si < MAX_SPECTATORS_PER_BATTLE; si++) {
+            if (b->spectators[si].active) {
+                client_session_t *sp = sess_find_by_user(&ctx->sm, b->spectators[si].user_id);
+                if (sp != NULL && sp->state == SESS_SPECTATING) {
+                    queue_to_session(ctx, sp, OP_TCP_GAME_OVER, STATUS_OK, &over, sizeof(over));
+                    sp->state = SESS_IN_LOBBY;
+                    sp->room_id = 0;
+                    lobby_chat_replay(&ctx->sm.lobby_chat, sp);
+                    sync_epoll_events(ctx, sp);
+                }
+            }
+        }
+    }
+
     /* Giữ phòng ở ROOM_FULL (reset ready=0) để hỗ trợ rematch */
     room_end_battle(&ctx->rm, room_id);
     battle_remove(b);
@@ -285,17 +302,21 @@ static void handle_user_leave_room(server_ctx_t *ctx, client_session_t *s, int s
 /* Đứt TCP:  đang đấu? xử thua ─▶ đang ở phòng? rời phòng ─▶ gỡ khỏi epoll ─▶ xoá phiên */
 static void disconnect_client(server_ctx_t *ctx, client_session_t *s) {
     if (s->user_id != 0) {
-        battle_session_t *b = battle_find_by_user(&ctx->bm, s->user_id);
-        uint32_t left_room_id = 0;
-        uint32_t rem_uid = 0;
-        int destroyed = 0;
+        if (s->state == SESS_SPECTATING) {
+            battle_remove_spectator(&ctx->bm, s->user_id);
+        } else {
+            battle_session_t *b = battle_find_by_user(&ctx->bm, s->user_id);
+            uint32_t left_room_id = 0;
+            uint32_t rem_uid = 0;
+            int destroyed = 0;
 
-        if (b != NULL) {
-            battle_forfeit_user(&ctx->bm, s->user_id, END_REASON_DISCONNECT);
-            finish_battle(ctx, b, s->user_id);
-        }
-        if (room_leave(&ctx->rm, s->user_id, &left_room_id, &destroyed, &rem_uid) == STATUS_OK && !destroyed) {
-            send_room_update(ctx, left_room_id);
+            if (b != NULL) {
+                battle_forfeit_user(&ctx->bm, s->user_id, END_REASON_DISCONNECT);
+                finish_battle(ctx, b, s->user_id);
+            }
+            if (room_leave(&ctx->rm, s->user_id, &left_room_id, &destroyed, &rem_uid) == STATUS_OK && !destroyed) {
+                send_room_update(ctx, left_room_id);
+            }
         }
     }
     if (s->peer_ip_net != 0u) {
@@ -439,7 +460,11 @@ static void dispatch_tcp_frame(server_ctx_t *ctx, client_session_t *s,
 
     switch (hdr->opcode) {
         case OP_TCP_LOGOUT_REQ:  /* --- tài khoản --- */
-            handle_user_leave_room(ctx, s, 0);
+            if (s->state == SESS_SPECTATING) {
+                battle_remove_spectator(&ctx->bm, s->user_id);
+            } else {
+                handle_user_leave_room(ctx, s, 0);
+            }
             auth_handle_logout(s);
             queue_to_session(ctx, s, OP_TCP_LOGOUT_RESP, STATUS_OK, NULL, 0);
             break;
@@ -592,6 +617,57 @@ static void dispatch_tcp_frame(server_ctx_t *ctx, client_session_t *s,
 
         case OP_TCP_CHAT_MSG:
             handle_chat_msg(ctx, s, payload, hdr->length);
+            break;
+
+        case OP_TCP_SPECTATE_REQ: {
+            tcp_room_id_t req;
+            uint32_t room_id;
+            battle_session_t *b;
+            uint32_t spec_token = 0;
+            tcp_game_start_t resp;
+
+            if (hdr->length != sizeof(req)) {
+                queue_to_session(ctx, s, OP_TCP_SPECTATE_RESP, STATUS_ERR_INVALID, NULL, 0);
+                break;
+            }
+            if (s->state != SESS_IN_LOBBY) {
+                queue_to_session(ctx, s, OP_TCP_SPECTATE_RESP, STATUS_ERR_BAD_STATE, NULL, 0);
+                break;
+            }
+            memcpy(&req, payload, sizeof(req));
+            room_id = ntohl(req.room_id);
+            b = battle_find_by_room(&ctx->bm, room_id);
+            if (b == NULL) {
+                queue_to_session(ctx, s, OP_TCP_SPECTATE_RESP, STATUS_ERR_NOT_FOUND, NULL, 0);
+                break;
+            }
+            status = battle_add_spectator(b, s->user_id, now_ms, &spec_token);
+            if (status != STATUS_OK) {
+                queue_to_session(ctx, s, OP_TCP_SPECTATE_RESP, status, NULL, 0);
+                break;
+            }
+            s->state = SESS_SPECTATING;
+            s->room_id = room_id;
+            memset(&resp, 0, sizeof(resp));
+            resp.session_token = htonl(spec_token);
+            resp.room_id = htonl(room_id);
+            resp.udp_port = htons(ctx->udp_port);
+            resp.your_slot = (uint8_t)SLOT_SPECTATOR;
+            resp.map_id = b->map_id;
+            resp.mode_flags = b->mode_flags;
+            resp.countdown_sec = 0u;
+            queue_to_session(ctx, s, OP_TCP_SPECTATE_RESP, STATUS_OK, &resp, sizeof(resp));
+            break;
+        }
+
+        case OP_TCP_SPECTATE_LEAVE_REQ:
+            if (s->state == SESS_SPECTATING) {
+                battle_remove_spectator(&ctx->bm, s->user_id);
+                s->state = SESS_IN_LOBBY;
+                s->room_id = 0;
+                lobby_chat_replay(&ctx->sm.lobby_chat, s);
+                sync_epoll_events(ctx, s);
+            }
             break;
 
         default:
@@ -775,6 +851,14 @@ static void tick_all_battles(server_ctx_t *ctx, uint64_t now_ms) {
                 net_udp_send_packet(ctx->udp_fd, &b->players[p].udp_addr,
                                     OP_UDP_SNAPSHOT, b->snapshot_seq,
                                     b->players[p].session_token, &snap, sizeof(snap));
+            }
+        }
+        /* Fan-out 1-N tới tối đa 4 khán giả đang xem */
+        for (p = 0; p < MAX_SPECTATORS_PER_BATTLE; p++) {
+            if (b->spectators[p].active && b->spectators[p].udp_bound) {
+                net_udp_send_packet(ctx->udp_fd, &b->spectators[p].udp_addr,
+                                    OP_UDP_SNAPSHOT, b->snapshot_seq,
+                                    b->spectators[p].session_token, &snap, sizeof(snap));
             }
         }
         b->snapshot_seq++;

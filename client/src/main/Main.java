@@ -11,6 +11,7 @@ import javax.swing.SwingUtilities;
 import javax.swing.WindowConstants;
 
 import net.OnlineClientManager;
+import net.Protocol;
 import net.PacketModels.ChatMessage;
 import net.PacketModels.EloUpdate;
 import net.PacketModels.GameOver;
@@ -157,8 +158,8 @@ public class Main {
             @Override
             public void onGameStart(GameStart start) {
                 RoomUpdate r = netRef[0].getCurrentRoom();
-                String p1Name = r != null ? r.p1Name() : "P1";
-                String p2Name = (r != null && r.p2UserId() != 0) ? r.p2Name() : "P2";
+                String p1Name = (start.yourSlot() == Protocol.SLOT_SPECTATOR || r == null) ? "P1" : r.p1Name();
+                String p2Name = (start.yourSlot() == Protocol.SLOT_SPECTATOR || r == null || r.p2UserId() == 0) ? "P2" : r.p2Name();
                 gamePanel.startOnlineMatch(start, p1Name, p2Name);
                 currentCard[0] = CARD_ARENA;
                 cards.show(root, CARD_ARENA);
@@ -167,6 +168,10 @@ public class Main {
 
             @Override
             public void onGameOver(GameOver over) {
+                if (netRef[0].isSpectating()) {
+                    gamePanel.onOnlineGameOver(over, -1, -2);
+                    return;
+                }
                 RoomUpdate r = netRef[0].getCurrentRoom();
                 int p1Id = r != null ? r.p1UserId() : 0;
                 int p2Id = r != null ? r.p2UserId() : 0;
@@ -221,7 +226,11 @@ public class Main {
         gamePanel.onlineCallbacks = new GamePanel.OnlineArenaCallbacks() {
             @Override
             public void onBackToLobby() {
-                net.leaveRoom();
+                if (net.isSpectating()) {
+                    net.leaveSpectate();
+                } else {
+                    net.leaveRoom();
+                }
                 lobbyRef[0].clearChat();
                 lobbyRef[0].setUser(net.getCurrentUser());
                 currentCard[0] = CARD_LOBBY;
@@ -288,6 +297,11 @@ public class Main {
             @Override
             public void onJoinRoom(int roomId) {
                 net.joinRoom(roomId);
+            }
+
+            @Override
+            public void onSpectateRoom(int roomId) {
+                net.spectateRoom(roomId);
             }
 
             @Override

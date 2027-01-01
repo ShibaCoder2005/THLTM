@@ -713,6 +713,69 @@ static void test_rate_limit(void) {
     printf("[PASS] rate_limit\n");
 }
 
+static void test_spectator(void) {
+    battle_manager_t bm;
+    room_t room;
+    battle_session_t *b;
+    uint32_t tok[5] = {0};
+    spectator_slot_t *sp = NULL;
+    player_input_pkt_t inp;
+    int16_t orig_x;
+    size_t i;
+
+    battle_mgr_init(&bm);
+    memset(&room, 0, sizeof(room));
+    room.active = 1u;
+    room.room_id = 42u;
+    room.p1.user_id = 1u;
+    room.p2.user_id = 2u;
+    room.has_p2 = 1u;
+    room.player_tokens[0] = 100u;
+    room.player_tokens[1] = 101u;
+
+    b = battle_start(&bm, &room, 0u, 1000u);
+    CHECK(b != NULL);
+    CHECK(battle_find_by_room(&bm, 42u) == b);
+
+    /* Đấu sĩ không thể tự làm khán giả */
+    CHECK(battle_add_spectator(b, 1u, 1000u, &tok[0]) == STATUS_ERR_BAD_STATE);
+
+    /* Tối đa 4 khán giả */
+    for (i = 0; i < MAX_SPECTATORS_PER_BATTLE; i++) {
+        CHECK(battle_add_spectator(b, (uint32_t)(10u + i), 1000u, &tok[i]) == STATUS_OK);
+        CHECK((tok[i] & SPECTATOR_TOKEN_BIT) != 0u);
+    }
+    /* Trùng user_id */
+    CHECK(battle_add_spectator(b, 10u, 1000u, &tok[4]) == STATUS_ERR_BAD_STATE);
+    /* Khán giả thứ 5 bị từ chối */
+    CHECK(battle_add_spectator(b, 99u, 1000u, &tok[4]) == STATUS_ERR_SPEC_FULL);
+
+    /* Handshake khán giả gắn udp_bound, không ảnh hưởng players[] */
+    send_udp(&bm, 7000, OP_UDP_HANDSHAKE, tok[0], NULL, 0, 1100u);
+    CHECK(battle_find_spectator_by_token(&bm, tok[0], &sp) == b && sp != NULL && sp->udp_bound == 1u);
+
+    /* Khán giả gửi INPUT phải bị bỏ qua hoàn toàn */
+    orig_x = b->players[0].pos_x;
+    memset(&inp, 0, sizeof(inp));
+    inp.buttons = BTN_RIGHT;
+    send_udp(&bm, 7000, OP_UDP_INPUT, tok[0], (const uint8_t *)&inp, sizeof(inp), 1150u);
+    battle_tick(b, 1200u);
+    CHECK(b->players[0].pos_x == orig_x && b->players[0].buttons_held == 0u);
+
+    /* Khán giả timeout UDP không làm trận kết thúc */
+    send_udp(&bm, 4000, OP_UDP_HANDSHAKE, 100u, NULL, 0, 3500u);
+    send_udp(&bm, 4001, OP_UDP_HANDSHAKE, 101u, NULL, 0, 3500u);
+    battle_tick(b, 1100u + UDP_TIMEOUT_MS + 10u);
+    CHECK(!b->finished);
+    CHECK(sp->udp_bound == 0u);
+
+    /* Rời xem trả lại khe trống */
+    battle_remove_spectator(&bm, 10u);
+    CHECK(battle_add_spectator(b, 99u, 4200u, &tok[4]) == STATUS_OK);
+    battle_remove(b);
+    printf("[PASS] spectator\n");
+}
+
 int main(void) {
     test_utils();
     test_net_tcp();
@@ -721,6 +784,7 @@ int main(void) {
     test_elo();
     test_game_session();
     test_rate_limit();
+    test_spectator();
     printf("ALL TESTS PASSED (%d checks)\n", g_checks);
     return 0;
 }

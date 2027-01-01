@@ -93,6 +93,9 @@ public class UdpClient {
 
     /* Sticky input: bấm chém/skill rất nhanh vẫn nằm trong 3 gói INPUT liên tiếp */
     public synchronized void latchActionButtons(int pressedButtons) {
+        if (mySlot == Protocol.SLOT_SPECTATOR) {
+            return;
+        }
         if ((pressedButtons & Protocol.BTN_ATTACK) != 0) {
             attackLatch = Protocol.STICKY_LATCH_FRAMES;
         }
@@ -106,6 +109,9 @@ public class UdpClient {
 
     /* Gửi EMOTE ngay, đồng thời gắn vào gói INPUT kế tiếp phòng khi gói này mất */
     public synchronized void queueEmote(int emoteId) {
+        if (mySlot == Protocol.SLOT_SPECTATOR) {
+            return;
+        }
         if (emoteId >= Protocol.EMOTE_YAY && emoteId <= Protocol.EMOTE_HAHAHA) {
             pendingEmote = emoteId;
             sendRaw(PacketCodec.encodeUdpEmote(nextSeq(), sessionToken, emoteId));
@@ -125,6 +131,19 @@ public class UdpClient {
         }
         long nowMs = System.currentTimeMillis();
         sendHandshakeIfNeeded();
+
+        /* Khán giả (chỉ đọc): chỉ gửi HEARTBEAT và PING, tuyệt đối không gửi INPUT */
+        if (mySlot == Protocol.SLOT_SPECTATOR) {
+            if (nowMs - lastSendMs >= 500L) {
+                lastSendMs = nowMs;
+                sendRaw(PacketCodec.encodeUdpHeartbeat(nextSeq(), sessionToken));
+            }
+            if (nowMs - lastPingMs >= Protocol.PING_INTERVAL_MS) {
+                lastPingMs = nowMs;
+                sendRaw(PacketCodec.encodeUdpPing(nextSeq(), sessionToken, System.nanoTime() / 1_000_000L));
+            }
+            return;
+        }
 
         int buttons = heldButtons;
         if (attackLatch > 0) {

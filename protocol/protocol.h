@@ -67,10 +67,13 @@
 #define EMOTE_THANKS            3u     /* "(THANKS~)" */
 #define EMOTE_HAHAHA            4u     /* "(HAHAHA)" */
 
-#define MAX_ONLINE_USERS        64u
-#define MAX_ROOMS               20u
-#define MAX_PLAYERS_PER_ROOM    2u
-#define MAX_LEADERBOARD_ITEMS   10u
+#define MAX_ONLINE_USERS           64u
+#define MAX_ROOMS                  20u
+#define MAX_PLAYERS_PER_ROOM       2u
+#define MAX_SPECTATORS_PER_BATTLE  4u
+#define SLOT_SPECTATOR             0xFFu
+#define SPECTATOR_TOKEN_BIT        0x80000000u
+#define MAX_LEADERBOARD_ITEMS      10u
 
 #define TICK_RATE_HZ            60u
 #define TICK_INTERVAL_MS        16u    /* Giá trị làm tròn; server tính nhịp theo 1s / TICK_RATE_HZ */
@@ -255,6 +258,7 @@
 #define STATUS_ERR_BAD_STATE    8u   /* Thao tác sai trạng thái (vd Ready ngoài phòng) */
 #define STATUS_ERR_INTERNAL     9u   /* Lỗi nội bộ server / DB */
 #define STATUS_ERR_RATE_LIMIT   10u  /* Vượt giới hạn tần suất gửi (Rate Limiting - B3) */
+#define STATUS_ERR_SPEC_FULL    11u  /* Trận đã đủ 4 khán giả (Spectator - B1) */
 
 /* ============================================================
  * 4. DANH MUC OPCODE
@@ -295,8 +299,11 @@ typedef enum {
     OP_TCP_ROOM_JOIN_RESP   = 0x15,
     OP_TCP_ROOM_LEAVE_REQ   = 0x16,
     OP_TCP_ROOM_UPDATE      = 0x17,
-    OP_TCP_ROOM_READY_REQ   = 0x18,
-    OP_TCP_GAME_START       = 0x19,
+    OP_TCP_ROOM_READY_REQ       = 0x18,
+    OP_TCP_GAME_START           = 0x19,
+    OP_TCP_SPECTATE_REQ         = 0x1A,
+    OP_TCP_SPECTATE_RESP        = 0x1B,
+    OP_TCP_SPECTATE_LEAVE_REQ   = 0x1C,
 
     /* TCP: Kết thúc trận, Elo, xếp hạng, chat (0x30..0x3F) */
     OP_TCP_SURRENDER_REQ    = 0x30,
