@@ -64,6 +64,7 @@ public final class Protocol {
     public static final int FIGHTER_MAX_HP = 80;
     public static final int MAP_ARENA_CLASSIC = 0;
     public static final int MAP_VOLCANO_LAVA = 1;
+    public static final int MAP_ANY = 0xFF;
     public static final int TILE_LAVA_ID = 4;
 
     public static final int MODE_STANDARD = 0x00;
@@ -154,6 +155,11 @@ public final class Protocol {
     public static final int OP_TCP_SPECTATE_REQ = 0x1A;
     public static final int OP_TCP_SPECTATE_RESP = 0x1B;
     public static final int OP_TCP_SPECTATE_LEAVE_REQ = 0x1C;
+    public static final int OP_TCP_QUEUE_JOIN_REQ = 0x20;
+    public static final int OP_TCP_QUEUE_JOIN_RESP = 0x21;
+    public static final int OP_TCP_QUEUE_LEAVE_REQ = 0x22;
+    public static final int OP_TCP_QUEUE_LEAVE_RESP = 0x23;
+    public static final int OP_TCP_MATCH_FOUND = 0x24;
 
     public static final int OP_TCP_SURRENDER_REQ = 0x30;
     public static final int OP_TCP_GAME_OVER = 0x31;

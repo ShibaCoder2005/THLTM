@@ -62,6 +62,7 @@ public class LobbyPanel extends JPanel {
         void onCreateRoom(String name, int mapId, int modeFlags);
         void onJoinRoom(int roomId);
         void onSpectateRoom(int roomId);
+        void onToggleQueue(boolean join);
         void onLeaderboard();
         void onSendLobbyChat(String text);
         void onLogout();
@@ -78,6 +79,8 @@ public class LobbyPanel extends JPanel {
     private final JTable roomTable = new JTable(roomModel);
     private final JTextArea chatArea = new JTextArea();
     private final JTextField chatInput = new JTextField();
+    private final JButton queueBtn = new JButton("Tim tran");
+    private boolean inQueue = false;
 
     public LobbyPanel(Actions actions) {
         setLayout(new BorderLayout(8, 8));
@@ -102,6 +105,7 @@ public class LobbyPanel extends JPanel {
         topBtns.add(createBtn);
         topBtns.add(joinBtn);
         topBtns.add(watchBtn);
+        topBtns.add(queueBtn);
         topBtns.add(lbBtn);
         topBtns.add(logoutBtn);
         top.add(topBtns, BorderLayout.EAST);
@@ -150,6 +154,7 @@ public class LobbyPanel extends JPanel {
             }
         });
         lbBtn.addActionListener(e -> actions.onLeaderboard());
+        queueBtn.addActionListener(e -> actions.onToggleQueue(!inQueue));
         logoutBtn.addActionListener(e -> actions.onLogout());
 
         Runnable doSend = () -> {
@@ -226,5 +231,10 @@ public class LobbyPanel extends JPanel {
     public void appendChat(ChatMessage msg) {
         chatArea.append(msg.sender() + ": " + msg.text() + "\n");
         chatArea.setCaretPosition(chatArea.getDocument().getLength());
+    }
+
+    public void setQueueState(boolean queued) {
+        this.inQueue = queued;
+        queueBtn.setText(queued ? "Huy tim tran" : "Tim tran");
     }
 }

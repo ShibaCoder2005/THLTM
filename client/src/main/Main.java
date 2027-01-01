@@ -204,6 +204,18 @@ public class Main {
             }
 
             @Override
+            public void onQueueStatus(boolean inQueue) {
+                lobbyRef[0].setQueueState(inQueue);
+            }
+
+            @Override
+            public void onMatchFound(int roomId, String opponentName) {
+                lobbyRef[0].setQueueState(false);
+                lobbyRef[0].appendChat(new ChatMessage("SYSTEM",
+                        "Da ghep tran Ranked voi " + opponentName + " (Phong #" + roomId + ")"));
+            }
+
+            @Override
             public void onError(String message) {
                 JOptionPane.showMessageDialog(window, message, "Thong bao", JOptionPane.WARNING_MESSAGE);
             }
@@ -302,6 +314,15 @@ public class Main {
             @Override
             public void onSpectateRoom(int roomId) {
                 net.spectateRoom(roomId);
+            }
+
+            @Override
+            public void onToggleQueue(boolean join) {
+                if (join) {
+                    net.joinQueue(Protocol.MAP_ANY, Protocol.MODE_STANDARD);
+                } else {
+                    net.leaveQueue();
+                }
             }
 
             @Override

@@ -171,6 +171,17 @@ public final class PacketCodec {
         return new byte[] { (byte) (ready ? 1 : 0) };
     }
 
+    public static byte[] encodeQueueJoinReq(int mapPref, int modeFlags) {
+        return new byte[] { (byte) (mapPref & 0xFF), (byte) (modeFlags & 0xFF), 0, 0 };
+    }
+
+    public static PacketModels.MatchFound decodeMatchFound(byte[] payload) {
+        ByteBuffer buf = wrapBe(payload);
+        int roomId = buf.getInt();
+        String opp = readCString(buf, Protocol.MAX_USERNAME_LEN);
+        return new PacketModels.MatchFound(roomId, opp);
+    }
+
     public static List<RoomInfo> decodeRoomList(byte[] payload) {
         List<RoomInfo> list = new ArrayList<>();
         if (payload.length < 2) {

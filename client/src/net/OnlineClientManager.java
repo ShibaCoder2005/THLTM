@@ -95,6 +95,8 @@ public class OnlineClientManager {
         void onLeaderboard(List<LeaderboardEntry> entries);
         void onChatMessage(ChatMessage msg);
         void onSnapshot(WorldSnapshot snap);
+        void onQueueStatus(boolean inQueue);
+        void onMatchFound(int roomId, String opponentName);
         void onError(String message);
         void onDisconnected(String reason);
     }
@@ -108,6 +110,7 @@ public class OnlineClientManager {
     private GameStart currentMatch;
     private boolean inRoom = false;
     private boolean spectating = false;
+    private boolean inQueue = false;
 
     public OnlineClientManager(Listener listener) {
         this.listener = listener;
@@ -126,6 +129,10 @@ public class OnlineClientManager {
 
     public boolean isSpectating() {
         return spectating;
+    }
+
+    public boolean isInQueue() {
+        return inQueue;
     }
 
     public LoginResp getCurrentUser() {
@@ -160,6 +167,7 @@ public class OnlineClientManager {
         stopUdp();
         inRoom = false;
         spectating = false;
+        inQueue = false;
         currentRoom = null;
         currentUser = null;
         sendSafe(Protocol.OP_TCP_LOGOUT_REQ, null);
@@ -202,6 +210,14 @@ public class OnlineClientManager {
         spectating = false;
         currentMatch = null;
         sendSafe(Protocol.OP_TCP_SPECTATE_LEAVE_REQ, null);
+    }
+
+    public void joinQueue(int mapPref, int modeFlags) {
+        sendSafe(Protocol.OP_TCP_QUEUE_JOIN_REQ, PacketCodec.encodeQueueJoinReq(mapPref, modeFlags));
+    }
+
+    public void leaveQueue() {
+        sendSafe(Protocol.OP_TCP_QUEUE_LEAVE_REQ, null);
     }
 
     public void requestLeaderboard() {
@@ -250,6 +266,7 @@ public class OnlineClientManager {
         }
         inRoom = false;
         spectating = false;
+        inQueue = false;
         currentRoom = null;
         currentMatch = null;
     }
@@ -350,10 +367,33 @@ public class OnlineClientManager {
                     currentMatch = start;
                     spectating = true;
                     inRoom = false;
+                    inQueue = false;
                     startUdp(start);
                     SwingUtilities.invokeLater(() -> listener.onGameStart(start));
                 } else if (st != Protocol.STATUS_OK) {
                     SwingUtilities.invokeLater(() -> listener.onError(Protocol.statusMessage(st)));
+                }
+            }
+            case Protocol.OP_TCP_QUEUE_JOIN_RESP -> {
+                if (st == Protocol.STATUS_OK) {
+                    inQueue = true;
+                    SwingUtilities.invokeLater(() -> listener.onQueueStatus(true));
+                } else {
+                    SwingUtilities.invokeLater(() -> listener.onError(Protocol.statusMessage(st)));
+                }
+            }
+            case Protocol.OP_TCP_QUEUE_LEAVE_RESP -> {
+                inQueue = false;
+                SwingUtilities.invokeLater(() -> listener.onQueueStatus(false));
+            }
+            case Protocol.OP_TCP_MATCH_FOUND -> {
+                if (st == Protocol.STATUS_OK && pl.length == 36) {
+                    PacketModels.MatchFound mf = PacketCodec.decodeMatchFound(pl);
+                    inQueue = false;
+                    SwingUtilities.invokeLater(() -> {
+                        listener.onQueueStatus(false);
+                        listener.onMatchFound(mf.roomId(), mf.opponentName());
+                    });
                 }
             }
             case Protocol.OP_TCP_GAME_OVER -> {

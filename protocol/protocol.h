@@ -305,6 +305,13 @@ typedef enum {
     OP_TCP_SPECTATE_RESP        = 0x1B,
     OP_TCP_SPECTATE_LEAVE_REQ   = 0x1C,
 
+    /* TCP: Hàng đợi ghép trận theo Elo (B5: 0x20..0x24) */
+    OP_TCP_QUEUE_JOIN_REQ       = 0x20,
+    OP_TCP_QUEUE_JOIN_RESP      = 0x21,
+    OP_TCP_QUEUE_LEAVE_REQ      = 0x22,
+    OP_TCP_QUEUE_LEAVE_RESP     = 0x23,
+    OP_TCP_MATCH_FOUND          = 0x24,
+
     /* TCP: Kết thúc trận, Elo, xếp hạng, chat (0x30..0x3F) */
     OP_TCP_SURRENDER_REQ    = 0x30,
     OP_TCP_GAME_OVER        = 0x31,
@@ -569,6 +576,19 @@ typedef struct {
     char     server_name[DISCOVERY_SERVER_NAME_LEN];
 } lan_discover_resp_t;
 
+/* C -> S  QUEUE_JOIN_REQ : 4 byte (map_pref=0/1 hoặc 0xFF=bất kỳ) */
+typedef struct {
+    uint8_t map_pref;
+    uint8_t mode_flags;
+    uint8_t reserved[2];
+} tcp_queue_join_req_t;
+
+/* S -> C  MATCH_FOUND : 36 byte */
+typedef struct {
+    uint32_t room_id;
+    char     opponent_name[MAX_USERNAME_LEN];
+} tcp_match_found_t;
+
 #pragma pack(pop)
 
 /*
@@ -595,5 +615,7 @@ PROTO_STATIC_ASSERT(sizeof(udp_emote_pkt_t) == 1,      udp_emote_1);
 PROTO_STATIC_ASSERT(sizeof(udp_ping_pkt_t) == 8,       udp_ping_8);
 PROTO_STATIC_ASSERT(sizeof(lan_discover_req_t) == 8,   lan_disc_req_8);
 PROTO_STATIC_ASSERT(sizeof(lan_discover_resp_t) == 48, lan_disc_resp_48);
+PROTO_STATIC_ASSERT(sizeof(tcp_queue_join_req_t) == 4, tcp_queue_join_4);
+PROTO_STATIC_ASSERT(sizeof(tcp_match_found_t) == 36,   tcp_match_found_36);
 
 #endif /* THLTM_PROTOCOL_H */

@@ -51,6 +51,9 @@ public final class PacketModels {
     public record RoomInfo(int roomId, String roomName, int playerCount, int status, int mapId, int modeFlags) {
     }
 
+    public record MatchFound(int roomId, String opponentName) {
+    }
+
     public record RoomUpdate(
             int roomId,
             String roomName,

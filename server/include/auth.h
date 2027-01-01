@@ -54,7 +54,8 @@ typedef enum {
     SESS_IN_LOBBY   = 1,
     SESS_IN_ROOM    = 2,
     SESS_IN_BATTLE  = 3,
-    SESS_SPECTATING = 4
+    SESS_SPECTATING = 4,
+    SESS_IN_QUEUE   = 5
 } session_state_t;
 
 /* Một ô trong bảng phiên: 1 kết nối TCP = 1 client_session_t */

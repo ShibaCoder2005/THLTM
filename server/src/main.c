@@ -77,6 +77,7 @@
 #include "db.h"
 #include "elo.h"
 #include "game_session.h"
+#include "matchmaking.h"
 #include "net_tcp.h"
 #include "net_udp.h"
 #include "protocol.h"
@@ -116,6 +117,8 @@ typedef struct {
     room_manager_t    rm;
     battle_manager_t  bm;
     rate_limiter_t    rl;
+    mm_queue_t        mm;
+    uint64_t          last_mm_ms;
 } server_ctx_t;
 
 /* Ctrl+C / SIGTERM đặt cờ = 0 để vòng lặp thoát và dọn dẹp tử tế */
@@ -299,11 +302,101 @@ static void handle_user_leave_room(server_ctx_t *ctx, client_session_t *s, int s
     }
 }
 
+/* Tự tạo phòng và bắt đầu trận khi ghép được cặp Ranked (B5) */
+static void process_matchmaking(server_ctx_t *ctx, uint64_t now_ms) {
+    mm_pair_t pair;
+
+    while (mm_try_match(&ctx->mm, now_ms, &pair)) {
+        client_session_t *sa = sess_find_by_user(&ctx->sm, pair.a.user_id);
+        client_session_t *sb = sess_find_by_user(&ctx->sm, pair.b.user_id);
+        room_player_t p1, p2;
+        tcp_room_create_req_t creq;
+        uint32_t room_id = 0;
+        int started = 0;
+        tcp_game_start_t p1_start, p2_start;
+        tcp_match_found_t mf_a, mf_b;
+        room_t *r;
+        battle_session_t *b;
+
+        if (sa == NULL || sb == NULL ||
+            sa->state != SESS_IN_QUEUE || sb->state != SESS_IN_QUEUE) {
+            if (sa != NULL && sa->state == SESS_IN_QUEUE) {
+                mm_enqueue(&ctx->mm, sa->user_id, sa->elo, sa->username,
+                           pair.a.map_pref, pair.a.mode_flags, pair.a.joined_ms);
+            }
+            if (sb != NULL && sb->state == SESS_IN_QUEUE) {
+                mm_enqueue(&ctx->mm, sb->user_id, sb->elo, sb->username,
+                           pair.b.map_pref, pair.b.mode_flags, pair.b.joined_ms);
+            }
+            break;
+        }
+
+        memset(&p1, 0, sizeof(p1));
+        p1.user_id = sa->user_id;
+        p1.elo = sa->elo;
+        util_copy_str(p1.username, sizeof(p1.username), sa->username);
+
+        memset(&p2, 0, sizeof(p2));
+        p2.user_id = sb->user_id;
+        p2.elo = sb->elo;
+        util_copy_str(p2.username, sizeof(p2.username), sb->username);
+
+        memset(&creq, 0, sizeof(creq));
+        snprintf(creq.room_name, sizeof(creq.room_name), "Ranked-%u-%u", sa->user_id, sb->user_id);
+        creq.map_id = pair.resolved_map_id;
+        creq.mode_flags = pair.resolved_mode_flags;
+
+        if (room_create(&ctx->rm, &p1, &creq, &room_id) != STATUS_OK ||
+            room_join(&ctx->rm, room_id, &p2) != STATUS_OK) {
+            /* Hết 20 phòng -> trả lại hàng đợi chờ vòng sau */
+            mm_enqueue(&ctx->mm, sa->user_id, sa->elo, sa->username,
+                       pair.a.map_pref, pair.a.mode_flags, pair.a.joined_ms);
+            mm_enqueue(&ctx->mm, sb->user_id, sb->elo, sb->username,
+                       pair.b.map_pref, pair.b.mode_flags, pair.b.joined_ms);
+            break;
+        }
+
+        sa->room_id = room_id;
+        sb->room_id = room_id;
+        sa->state = SESS_IN_ROOM;
+        sb->state = SESS_IN_ROOM;
+
+        room_set_ready(&ctx->rm, sa->user_id, 1u, ctx->udp_port, &started, &p1_start, &p2_start);
+        room_set_ready(&ctx->rm, sb->user_id, 1u, ctx->udp_port, &started, &p1_start, &p2_start);
+        r = room_find_by_id(&ctx->rm, room_id);
+        if (!started || r == NULL) {
+            break;
+        }
+        b = battle_start(&ctx->bm, r, ctx->countdown_sec, now_ms);
+        if (b == NULL) {
+            room_end_battle(&ctx->rm, room_id);
+            break;
+        }
+
+        memset(&mf_a, 0, sizeof(mf_a));
+        mf_a.room_id = htonl(room_id);
+        util_copy_str(mf_a.opponent_name, sizeof(mf_a.opponent_name), sb->username);
+        memset(&mf_b, 0, sizeof(mf_b));
+        mf_b.room_id = htonl(room_id);
+        util_copy_str(mf_b.opponent_name, sizeof(mf_b.opponent_name), sa->username);
+
+        send_room_update(ctx, room_id);
+        queue_to_session(ctx, sa, OP_TCP_MATCH_FOUND, STATUS_OK, &mf_a, sizeof(mf_a));
+        queue_to_session(ctx, sb, OP_TCP_MATCH_FOUND, STATUS_OK, &mf_b, sizeof(mf_b));
+        sa->state = SESS_IN_BATTLE;
+        sb->state = SESS_IN_BATTLE;
+        queue_to_session(ctx, sa, OP_TCP_GAME_START, STATUS_OK, &p1_start, sizeof(p1_start));
+        queue_to_session(ctx, sb, OP_TCP_GAME_START, STATUS_OK, &p2_start, sizeof(p2_start));
+    }
+}
+
 /* Đứt TCP:  đang đấu? xử thua ─▶ đang ở phòng? rời phòng ─▶ gỡ khỏi epoll ─▶ xoá phiên */
 static void disconnect_client(server_ctx_t *ctx, client_session_t *s) {
     if (s->user_id != 0) {
         if (s->state == SESS_SPECTATING) {
             battle_remove_spectator(&ctx->bm, s->user_id);
+        } else if (s->state == SESS_IN_QUEUE) {
+            mm_remove(&ctx->mm, s->user_id);
         } else {
             battle_session_t *b = battle_find_by_user(&ctx->bm, s->user_id);
             uint32_t left_room_id = 0;
@@ -462,6 +555,8 @@ static void dispatch_tcp_frame(server_ctx_t *ctx, client_session_t *s,
         case OP_TCP_LOGOUT_REQ:  /* --- tài khoản --- */
             if (s->state == SESS_SPECTATING) {
                 battle_remove_spectator(&ctx->bm, s->user_id);
+            } else if (s->state == SESS_IN_QUEUE) {
+                mm_remove(&ctx->mm, s->user_id);
             } else {
                 handle_user_leave_room(ctx, s, 0);
             }
@@ -667,6 +762,39 @@ static void dispatch_tcp_frame(server_ctx_t *ctx, client_session_t *s,
                 s->room_id = 0;
                 lobby_chat_replay(&ctx->sm.lobby_chat, s);
                 sync_epoll_events(ctx, s);
+            }
+            break;
+
+        case OP_TCP_QUEUE_JOIN_REQ: {
+            tcp_queue_join_req_t req;
+            if (hdr->length != sizeof(req)) {
+                queue_to_session(ctx, s, OP_TCP_QUEUE_JOIN_RESP, STATUS_ERR_INVALID, NULL, 0);
+                break;
+            }
+            if (s->state != SESS_IN_LOBBY) {
+                queue_to_session(ctx, s, OP_TCP_QUEUE_JOIN_RESP, STATUS_ERR_BAD_STATE, NULL, 0);
+                break;
+            }
+            memcpy(&req, payload, sizeof(req));
+            status = mm_enqueue(&ctx->mm, s->user_id, s->elo, s->username,
+                                req.map_pref, req.mode_flags, now_ms);
+            if (status == STATUS_OK) {
+                s->state = SESS_IN_QUEUE;
+            }
+            queue_to_session(ctx, s, OP_TCP_QUEUE_JOIN_RESP, status, NULL, 0);
+            if (status == STATUS_OK) {
+                process_matchmaking(ctx, now_ms);
+            }
+            break;
+        }
+
+        case OP_TCP_QUEUE_LEAVE_REQ:
+            if (s->state == SESS_IN_QUEUE) {
+                mm_remove(&ctx->mm, s->user_id);
+                s->state = SESS_IN_LOBBY;
+                queue_to_session(ctx, s, OP_TCP_QUEUE_LEAVE_RESP, STATUS_OK, NULL, 0);
+            } else {
+                queue_to_session(ctx, s, OP_TCP_QUEUE_LEAVE_RESP, STATUS_ERR_BAD_STATE, NULL, 0);
             }
             break;
 
@@ -953,6 +1081,8 @@ int main(int argc, char **argv) {
     room_mgr_init(&ctx.rm);
     battle_mgr_init(&ctx.bm);
     rate_limiter_init(&ctx.rl, &rate_cfg);
+    mm_init(&ctx.mm);
+    ctx.last_mm_ms = util_now_ms();
 
     if (db_open(&ctx.db, db_path) != 0) {
         fprintf(stderr, "Failed to open DB (%s)\n", db_path);
@@ -1083,6 +1213,10 @@ int main(int argc, char **argv) {
         /* [C] chạy các tick đã đến hạn */
         while (now_us >= next_tick_us) {
             tick_all_battles(&ctx, now_ms);
+            if (now_ms >= ctx.last_mm_ms + 500u) {
+                ctx.last_mm_ms = now_ms;
+                process_matchmaking(&ctx, now_ms);
+            }
             next_tick_us = tick_deadline_us(tick_epoch_us, ++tick_no);
             /* Tránh chạy bù quá nhiều tick nếu server bị trễ lâu */
             if (now_us > next_tick_us + MAX_TICK_LAG_US) {

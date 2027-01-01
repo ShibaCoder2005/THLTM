@@ -61,6 +61,7 @@
 #include "elo.h"
 #include "game_session.h"
 #include "map_mode.h"
+#include "matchmaking.h"
 #include "net_tcp.h"
 #include "protocol.h"
 #include "rate_limit.h"
@@ -776,6 +777,44 @@ static void test_spectator(void) {
     printf("[PASS] spectator\n");
 }
 
+static void test_matchmaking(void) {
+    mm_queue_t q;
+    mm_pair_t pair;
+
+    mm_init(&q);
+    CHECK(mm_allowed_diff(0u) == 100);
+    CHECK(mm_allowed_diff(4000u) == 200);
+    CHECK(mm_allowed_diff(30000u) == 500);
+
+    /* Chống tham gia trùng & tham số sai */
+    CHECK(mm_enqueue(&q, 1u, 1000, "p1", (uint8_t)MM_MAP_ANY, 0u, 1000u) == STATUS_OK);
+    CHECK(mm_enqueue(&q, 1u, 1000, "p1", (uint8_t)MM_MAP_ANY, 0u, 1000u) == STATUS_ERR_BAD_STATE);
+    CHECK(mm_enqueue(&q, 2u, 1400, "p2", (uint8_t)MM_MAP_ANY, 0u, 1000u) == STATUS_OK);
+    /* Chênh 400 > 100 -> chưa ghép */
+    CHECK(mm_try_match(&q, 1000u, &pair) == 0);
+
+    /* Thêm p3 (1050) -> ghép p1 (1000) với p3 (1050) */
+    CHECK(mm_enqueue(&q, 3u, 1050, "p3", (uint8_t)MAP_VOLCANO_LAVA, 0u, 1000u) == STATUS_OK);
+    CHECK(mm_try_match(&q, 1000u, &pair) == 1);
+    CHECK((pair.a.user_id == 1u && pair.b.user_id == 3u) ||
+          (pair.a.user_id == 3u && pair.b.user_id == 1u));
+    CHECK(pair.resolved_map_id == MAP_VOLCANO_LAVA);
+
+    /* Chờ 16 giây -> biên độ nới lên 500 -> ghép p2 (1400) với p4 (1000) */
+    CHECK(mm_enqueue(&q, 4u, 1000, "p4", (uint8_t)MM_MAP_ANY, 0u, 1000u) == STATUS_OK);
+    CHECK(mm_try_match(&q, 1000u, &pair) == 0);
+    CHECK(mm_try_match(&q, 17000u, &pair) == 1);
+    CHECK((pair.a.user_id == 2u && pair.b.user_id == 4u) ||
+          (pair.a.user_id == 4u && pair.b.user_id == 2u));
+
+    /* Hủy hàng đợi */
+    CHECK(mm_enqueue(&q, 5u, 1200, "p5", (uint8_t)MM_MAP_ANY, 0u, 20000u) == STATUS_OK);
+    CHECK(mm_remove(&q, 5u) == 1);
+    CHECK(mm_remove(&q, 5u) == 0);
+
+    printf("[PASS] matchmaking\n");
+}
+
 int main(void) {
     test_utils();
     test_net_tcp();
@@ -785,6 +824,7 @@ int main(void) {
     test_game_session();
     test_rate_limit();
     test_spectator();
+    test_matchmaking();
     printf("ALL TESTS PASSED (%d checks)\n", g_checks);
     return 0;
 }
