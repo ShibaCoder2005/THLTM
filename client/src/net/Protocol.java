@@ -131,6 +131,7 @@ public final class Protocol {
     public static final int STATUS_ERR_INTERNAL = 9;
     public static final int STATUS_ERR_RATE_LIMIT = 10;
     public static final int STATUS_ERR_SPEC_FULL = 11;
+    public static final int STATUS_ERR_NO_RECON = 12;
 
     /* Opcode TCP */
     public static final int OP_TCP_REGISTER_REQ = 0x01;
@@ -160,6 +161,10 @@ public final class Protocol {
     public static final int OP_TCP_QUEUE_LEAVE_REQ = 0x22;
     public static final int OP_TCP_QUEUE_LEAVE_RESP = 0x23;
     public static final int OP_TCP_MATCH_FOUND = 0x24;
+    public static final int OP_TCP_RECONNECT_REQ = 0x26;
+    public static final int OP_TCP_RECONNECT_RESP = 0x27;
+    public static final int OP_TCP_MATCH_PAUSED = 0x28;
+    public static final int OP_TCP_MATCH_RESUMED = 0x29;
 
     public static final int OP_TCP_SURRENDER_REQ = 0x30;
     public static final int OP_TCP_GAME_OVER = 0x31;
@@ -232,6 +237,7 @@ public final class Protocol {
             case STATUS_ERR_BAD_STATE -> "Thao tac khong hop le o trang thai hien tai";
             case STATUS_ERR_RATE_LIMIT -> "Gui qua nhanh, vui long thu lai sau";
             case STATUS_ERR_SPEC_FULL -> "Tran dau da du 4 khan gia";
+            case STATUS_ERR_NO_RECON -> "Khong tim thay tran tam dung hoac token sai";
             default -> "Loi noi bo server";
         };
     }

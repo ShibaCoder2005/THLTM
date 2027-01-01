@@ -97,6 +97,9 @@ public class OnlineClientManager {
         void onSnapshot(WorldSnapshot snap);
         void onQueueStatus(boolean inQueue);
         void onMatchFound(int roomId, String opponentName);
+        void onMatchPaused(int slot, int graceSec);
+        void onMatchResumed(int countdownSec);
+        void onReconnectResp(int status, GameStart start);
         void onError(String message);
         void onDisconnected(String reason);
     }
@@ -111,6 +114,7 @@ public class OnlineClientManager {
     private boolean inRoom = false;
     private boolean spectating = false;
     private boolean inQueue = false;
+    private int lastSessionToken = 0;
 
     public OnlineClientManager(Listener listener) {
         this.listener = listener;
@@ -210,6 +214,14 @@ public class OnlineClientManager {
         spectating = false;
         currentMatch = null;
         sendSafe(Protocol.OP_TCP_SPECTATE_LEAVE_REQ, null);
+    }
+
+    public int getLastSessionToken() {
+        return lastSessionToken;
+    }
+
+    public void sendReconnect(int sessionToken) {
+        sendSafe(Protocol.OP_TCP_RECONNECT_REQ, PacketCodec.encodeReconnectReq(sessionToken));
     }
 
     public void joinQueue(int mapPref, int modeFlags) {
@@ -356,9 +368,36 @@ public class OnlineClientManager {
                 if (st == Protocol.STATUS_OK && pl.length == 16) {
                     GameStart start = PacketCodec.decodeGameStart(pl);
                     currentMatch = start;
+                    lastSessionToken = start.sessionToken();
                     spectating = false;
                     startUdp(start);
                     SwingUtilities.invokeLater(() -> listener.onGameStart(start));
+                }
+            }
+            case Protocol.OP_TCP_RECONNECT_RESP -> {
+                if (st == Protocol.STATUS_OK && pl.length == 16) {
+                    GameStart start = PacketCodec.decodeGameStart(pl);
+                    currentMatch = start;
+                    lastSessionToken = start.sessionToken();
+                    spectating = false;
+                    inQueue = false;
+                    startUdp(start);
+                    SwingUtilities.invokeLater(() -> listener.onReconnectResp(st, start));
+                } else {
+                    SwingUtilities.invokeLater(() -> listener.onReconnectResp(st, null));
+                }
+            }
+            case Protocol.OP_TCP_MATCH_PAUSED -> {
+                if (st == Protocol.STATUS_OK && pl.length >= 2) {
+                    int slot = pl[0] & 0xFF;
+                    int graceSec = pl[1] & 0xFF;
+                    SwingUtilities.invokeLater(() -> listener.onMatchPaused(slot, graceSec));
+                }
+            }
+            case Protocol.OP_TCP_MATCH_RESUMED -> {
+                if (st == Protocol.STATUS_OK && pl.length >= 1) {
+                    int cdSec = pl[0] & 0xFF;
+                    SwingUtilities.invokeLater(() -> listener.onMatchResumed(cdSec));
                 }
             }
             case Protocol.OP_TCP_SPECTATE_RESP -> {

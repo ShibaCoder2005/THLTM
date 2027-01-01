@@ -117,6 +117,17 @@ public class UI {
             g2.drawString(specTag, sx, gp.screenHeight - 16);
         }
 
+        if (gp.onlineMatchPaused) {
+            String pTag = "[DOI THU MAT KET NOI - CHO " + gp.onlinePauseGraceSec + "s]";
+            g2.setFont(g2.getFont().deriveFont(Font.BOLD, 28f));
+            int px = getXforCenteredText(pTag);
+            int py = gp.screenHeight / 2 - 20;
+            g2.setColor(new Color(0, 0, 0, 180));
+            g2.fillRoundRect(px - 20, py - 34, g2.getFontMetrics().stringWidth(pTag) + 40, 50, 12, 12);
+            g2.setColor(new Color(255, 210, 90));
+            g2.drawString(pTag, px, py);
+        }
+
         if ((gp.onlineModeFlags & Protocol.MODE_SUDDEN_DEATH) != 0) {
             String timer = gp.onlineRemainingSec + "s";
             g2.setFont(g2.getFont().deriveFont(Font.BOLD, 42f));

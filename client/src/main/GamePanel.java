@@ -117,6 +117,8 @@ public class GamePanel extends JPanel implements Runnable {
     /* Trạng thái chế độ online */
     public boolean onlineMode = false;
     public boolean onlineSpectator = false;
+    public boolean onlineMatchPaused = false;
+    public int onlinePauseGraceSec = 0;
     public int onlineButtons = 0;
     public int onlineModeFlags = 0;
     public int onlineRemainingSec = 0;
@@ -191,6 +193,8 @@ public class GamePanel extends JPanel implements Runnable {
     public void startOnlineMatch(GameStart start, String p1Name, String p2Name) {
         onlineMode = true;
         onlineSpectator = (start.yourSlot() == Protocol.SLOT_SPECTATOR);
+        onlineMatchPaused = false;
+        onlinePauseGraceSec = 0;
         onlineButtons = 0;
         onlineModeFlags = start.modeFlags();
         onlineRemainingSec = (start.modeFlags() & Protocol.MODE_SUDDEN_DEATH) != 0 ? Protocol.SUDDEN_DEATH_SEC : 0;

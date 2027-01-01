@@ -815,6 +815,75 @@ static void test_matchmaking(void) {
     printf("[PASS] matchmaking\n");
 }
 
+static void test_reconnect(void) {
+    battle_manager_t bm;
+    room_t room;
+    battle_session_t *b;
+    uint8_t slot = 99u;
+    uint32_t old_tok, new_tok = 0u;
+    uint32_t saved_ticks;
+    player_input_pkt_t inp;
+    int16_t orig_x;
+
+    battle_mgr_init(&bm);
+    memset(&room, 0, sizeof(room));
+    room.active = 1u;
+    room.room_id = 77u;
+    room.p1.user_id = 1u;
+    room.p2.user_id = 2u;
+    room.has_p2 = 1u;
+    room.player_tokens[0] = 500u;
+    room.player_tokens[1] = 501u;
+
+    b = battle_start(&bm, &room, 0u, 1000u);
+    CHECK(b != NULL);
+    battle_set_grace_ms(b, 5000u);
+    send_udp(&bm, 5000, OP_UDP_HANDSHAKE, 500u, NULL, 0, 1000u);
+    send_udp(&bm, 5001, OP_UDP_HANDSHAKE, 501u, NULL, 0, 1000u);
+    battle_tick(b, 1016u);
+    saved_ticks = b->battle_elapsed_ticks;
+    orig_x = b->players[0].pos_x;
+
+    /* Tạm dừng P2 */
+    CHECK(battle_pause_player(b, 2u, 2000u, &slot) == 1 && slot == 1u);
+    CHECK(b->paused_mask == 2u && b->players[1].udp_bound == 0u);
+    /* Tạm dừng lại lần 2 trả 0 */
+    CHECK(battle_pause_player(b, 2u, 2100u, &slot) == 0);
+
+    /* Khi tạm dừng: INPUT của P1 bị bỏ qua, elapsed_ticks đóng băng, P1 không bị timeout UDP */
+    memset(&inp, 0, sizeof(inp));
+    inp.buttons = BTN_RIGHT;
+    send_udp(&bm, 5000, OP_UDP_INPUT, 500u, (const uint8_t *)&inp, sizeof(inp), 2500u);
+    battle_tick(b, 6000u); /* đã qua 4s > UDP_TIMEOUT 3s nhưng < grace 5s */
+    CHECK(!b->finished);
+    CHECK(b->battle_elapsed_ticks == saved_ticks);
+    CHECK(b->players[0].pos_x == orig_x);
+
+    /* Sai token -> STATUS_ERR_NO_RECON */
+    old_tok = b->players[1].session_token;
+    CHECK(battle_resume_player(b, 2u, 999999u, 0u, 6100u, &slot, &new_tok) == STATUS_ERR_NO_RECON);
+    /* Đúng token -> sinh token mới, gỡ paused_mask */
+    CHECK(battle_resume_player(b, 2u, old_tok, 0u, 6100u, &slot, &new_tok) == STATUS_OK);
+    CHECK(slot == 1u && new_tok != 0u && new_tok != old_tok && (new_tok & SPECTATOR_TOKEN_BIT) == 0u);
+    CHECK(b->paused_mask == 0u);
+    CHECK(b->players[1].session_token == new_tok);
+
+    /* Token cũ hết hiệu lực */
+    send_udp(&bm, 5001, OP_UDP_HANDSHAKE, old_tok, NULL, 0, 6200u);
+    CHECK(b->players[1].udp_bound == 0u);
+    /* Token mới handshake được */
+    send_udp(&bm, 5002, OP_UDP_HANDSHAKE, new_tok, NULL, 0, 6200u);
+    CHECK(b->players[1].udp_bound == 1u);
+
+    /* Tạm dừng và quá hạn grace -> END_REASON_DISCONNECT, P1 thắng */
+    CHECK(battle_pause_player(b, 2u, 7000u, &slot) == 1);
+    battle_tick(b, 12000u);
+    CHECK(b->finished && b->end_reason == END_REASON_DISCONNECT && b->winner_user_id == 1u);
+
+    battle_remove(b);
+    printf("[PASS] reconnect\n");
+}
+
 int main(void) {
     test_utils();
     test_net_tcp();
@@ -825,6 +894,7 @@ int main(void) {
     test_rate_limit();
     test_spectator();
     test_matchmaking();
+    test_reconnect();
     printf("ALL TESTS PASSED (%d checks)\n", g_checks);
     return 0;
 }

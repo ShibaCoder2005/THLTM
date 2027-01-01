@@ -111,6 +111,7 @@ typedef struct {
     uint16_t          tcp_port;
     uint16_t          udp_port;
     uint8_t           countdown_sec;
+    uint8_t           reconnect_grace_sec;
     const char       *server_name;
     sqlite3          *db;
     session_manager_t sm;
@@ -184,6 +185,49 @@ static void send_room_update(server_ctx_t *ctx, uint32_t room_id) {
  * skip_user_id : người vừa đứt kết nối, không gửi gì cho họ (0 = không bỏ ai).
  * LƯU Ý: nếu ghi DB lỗi, u1_host/u2_host toàn 0 nên Elo lưu trong phiên thành 0.
  */
+/* Gửi OP_TCP_MATCH_PAUSED cho đối thủ còn online và mọi khán giả (B6) */
+static void notify_match_paused(server_ctx_t *ctx, const battle_session_t *b, uint8_t paused_slot) {
+    tcp_match_paused_t mp;
+    size_t i;
+
+    memset(&mp, 0, sizeof(mp));
+    mp.slot = paused_slot;
+    mp.grace_sec = ctx->reconnect_grace_sec;
+
+    for (i = 0; i < MAX_PLAYERS_PER_ROOM; i++) {
+        if ((uint8_t)i != paused_slot) {
+            client_session_t *opp = sess_find_by_user(&ctx->sm, b->players[i].user_id);
+            queue_to_session(ctx, opp, OP_TCP_MATCH_PAUSED, STATUS_OK, &mp, sizeof(mp));
+        }
+    }
+    for (i = 0; i < MAX_SPECTATORS_PER_BATTLE; i++) {
+        if (b->spectators[i].active) {
+            client_session_t *sp = sess_find_by_user(&ctx->sm, b->spectators[i].user_id);
+            queue_to_session(ctx, sp, OP_TCP_MATCH_PAUSED, STATUS_OK, &mp, sizeof(mp));
+        }
+    }
+}
+
+/* Gửi OP_TCP_MATCH_RESUMED cho cả 2 đấu sĩ và mọi khán giả (B6) */
+static void notify_match_resumed(server_ctx_t *ctx, const battle_session_t *b, uint8_t countdown_sec) {
+    tcp_match_resumed_t mr;
+    size_t i;
+
+    memset(&mr, 0, sizeof(mr));
+    mr.countdown_sec = countdown_sec;
+
+    for (i = 0; i < MAX_PLAYERS_PER_ROOM; i++) {
+        client_session_t *pl = sess_find_by_user(&ctx->sm, b->players[i].user_id);
+        queue_to_session(ctx, pl, OP_TCP_MATCH_RESUMED, STATUS_OK, &mr, sizeof(mr));
+    }
+    for (i = 0; i < MAX_SPECTATORS_PER_BATTLE; i++) {
+        if (b->spectators[i].active) {
+            client_session_t *sp = sess_find_by_user(&ctx->sm, b->spectators[i].user_id);
+            queue_to_session(ctx, sp, OP_TCP_MATCH_RESUMED, STATUS_OK, &mr, sizeof(mr));
+        }
+    }
+}
+
 static void finish_battle(server_ctx_t *ctx, battle_session_t *b, uint32_t skip_user_id) {
     elo_match_record_t rec;
     tcp_elo_update_t u1_host, u2_host;
@@ -266,10 +310,23 @@ static void finish_battle(server_ctx_t *ctx, battle_session_t *b, uint32_t skip_
         }
     }
 
-    /* Giữ phòng ở ROOM_FULL (reset ready=0) để hỗ trợ rematch */
+    /* Giữ phòng ở ROOM_FULL (reset ready=0) để hỗ trợ rematch.
+     * Nếu có người chơi đang mất kết nối (chưa room_leave vì chờ reconnect B6), gỡ khỏi phòng. */
     room_end_battle(&ctx->rm, room_id);
     battle_remove(b);
-    send_room_update(ctx, room_id);
+    if (s1 == NULL || rec.p1_id == skip_user_id) {
+        uint32_t lid = 0, ruid = 0;
+        int destroyed = 0;
+        room_leave(&ctx->rm, rec.p1_id, &lid, &destroyed, &ruid);
+    }
+    if (s2 == NULL || rec.p2_id == skip_user_id) {
+        uint32_t lid = 0, ruid = 0;
+        int destroyed = 0;
+        room_leave(&ctx->rm, rec.p2_id, &lid, &destroyed, &ruid);
+    }
+    if (room_find_by_id(&ctx->rm, room_id) != NULL) {
+        send_room_update(ctx, room_id);
+    }
 }
 
 /* ══════════════════════════════════════════════════════════════════════════
@@ -372,6 +429,7 @@ static void process_matchmaking(server_ctx_t *ctx, uint64_t now_ms) {
             room_end_battle(&ctx->rm, room_id);
             break;
         }
+        battle_set_grace_ms(b, (uint32_t)ctx->reconnect_grace_sec * 1000u);
 
         memset(&mf_a, 0, sizeof(mf_a));
         mf_a.room_id = htonl(room_id);
@@ -404,11 +462,23 @@ static void disconnect_client(server_ctx_t *ctx, client_session_t *s) {
             int destroyed = 0;
 
             if (b != NULL) {
-                battle_forfeit_user(&ctx->bm, s->user_id, END_REASON_DISCONNECT);
-                finish_battle(ctx, b, s->user_id);
-            }
-            if (room_leave(&ctx->rm, s->user_id, &left_room_id, &destroyed, &rem_uid) == STATUS_OK && !destroyed) {
-                send_room_update(ctx, left_room_id);
+                if (!b->finished && ctx->reconnect_grace_sec > 0u) {
+                    uint8_t pslot = 0u;
+                    if (battle_pause_player(b, s->user_id, util_now_ms(), &pslot)) {
+                        notify_match_paused(ctx, b, pslot);
+                    }
+                    /* Giữ nguyên phòng và trận đấu trong grace period; không rời phòng, không xử thua */
+                } else {
+                    battle_forfeit_user(&ctx->bm, s->user_id, END_REASON_DISCONNECT);
+                    finish_battle(ctx, b, s->user_id);
+                    if (room_leave(&ctx->rm, s->user_id, &left_room_id, &destroyed, &rem_uid) == STATUS_OK && !destroyed) {
+                        send_room_update(ctx, left_room_id);
+                    }
+                }
+            } else {
+                if (room_leave(&ctx->rm, s->user_id, &left_room_id, &destroyed, &rem_uid) == STATUS_OK && !destroyed) {
+                    send_room_update(ctx, left_room_id);
+                }
             }
         }
     }
@@ -666,7 +736,8 @@ static void dispatch_tcp_frame(server_ctx_t *ctx, client_session_t *s,
 
                 gs1.countdown_sec = ctx->countdown_sec;
                 gs2.countdown_sec = ctx->countdown_sec;
-                battle_start(&ctx->bm, r, ctx->countdown_sec, now_ms);
+                battle_session_t *b = battle_start(&ctx->bm, r, ctx->countdown_sec, now_ms);
+                battle_set_grace_ms(b, (uint32_t)ctx->reconnect_grace_sec * 1000u);
 
                 if (s1 != NULL) {
                     s1->state = SESS_IN_BATTLE;
@@ -797,6 +868,48 @@ static void dispatch_tcp_frame(server_ctx_t *ctx, client_session_t *s,
                 queue_to_session(ctx, s, OP_TCP_QUEUE_LEAVE_RESP, STATUS_ERR_BAD_STATE, NULL, 0);
             }
             break;
+
+        case OP_TCP_RECONNECT_REQ: {
+            tcp_reconnect_req_t req;
+            battle_session_t *b;
+            uint8_t slot = 0u;
+            uint32_t new_token = 0u;
+            tcp_game_start_t resp;
+
+            if (hdr->length != sizeof(req)) {
+                queue_to_session(ctx, s, OP_TCP_RECONNECT_RESP, STATUS_ERR_INVALID, NULL, 0);
+                break;
+            }
+            if (s->state != SESS_IN_LOBBY) {
+                queue_to_session(ctx, s, OP_TCP_RECONNECT_RESP, STATUS_ERR_BAD_STATE, NULL, 0);
+                break;
+            }
+            memcpy(&req, payload, sizeof(req));
+            b = battle_find_by_user(&ctx->bm, s->user_id);
+            status = battle_resume_player(b, s->user_id, ntohl(req.session_token),
+                                          ctx->countdown_sec, now_ms, &slot, &new_token);
+            if (status != STATUS_OK) {
+                queue_to_session(ctx, s, OP_TCP_RECONNECT_RESP, status, NULL, 0);
+                break;
+            }
+            s->state = SESS_IN_BATTLE;
+            s->room_id = b->room_id;
+
+            memset(&resp, 0, sizeof(resp));
+            resp.session_token = htonl(new_token);
+            resp.room_id = htonl(b->room_id);
+            resp.udp_port = htons(ctx->udp_port);
+            resp.your_slot = slot;
+            resp.map_id = b->map_id;
+            resp.mode_flags = b->mode_flags;
+            resp.countdown_sec = ctx->countdown_sec;
+            queue_to_session(ctx, s, OP_TCP_RECONNECT_RESP, STATUS_OK, &resp, sizeof(resp));
+
+            if (b->paused_mask == 0u) {
+                notify_match_resumed(ctx, b, ctx->countdown_sec);
+            }
+            break;
+        }
 
         default:
             queue_to_session(ctx, s, hdr->opcode, STATUS_ERR_INVALID, NULL, 0);
@@ -972,6 +1085,15 @@ static void tick_all_battles(server_ctx_t *ctx, uint64_t now_ms) {
         }
 
         battle_tick(b, now_ms);
+        if (b->pause_notify_mask != 0u) {
+            uint8_t ps;
+            for (ps = 0u; ps < MAX_PLAYERS_PER_ROOM; ps++) {
+                if ((b->pause_notify_mask & (1u << ps)) != 0u) {
+                    notify_match_paused(ctx, b, ps);
+                }
+            }
+            b->pause_notify_mask = 0u;
+        }
         battle_pack_snapshot(b, &snap);
 
         for (p = 0; p < MAX_PLAYERS_PER_ROOM; p++) {
@@ -1017,6 +1139,7 @@ int main(int argc, char **argv) {
     const char *server_name = "BKPvP-Arena-LAN";
     const char *db_path = "data/bkpvp.db";
     uint8_t countdown_sec = ROOM_DEFAULT_COUNTDOWN;
+    uint8_t reconnect_grace_sec = DEFAULT_RECONNECT_GRACE_SEC;
     rate_config_t rate_cfg = rate_config_default();
     int i;
     static server_ctx_t ctx;   /* static: bộ đệm TCP của 64 phiên quá lớn cho stack */
@@ -1063,6 +1186,9 @@ int main(int argc, char **argv) {
             }
         } else if (strcmp(argv[i], "--trust-loopback") == 0 && i + 1 < argc) {
             rate_cfg.trust_loopback = (atoi(argv[++i]) != 0) ? 1u : 0u;
+        } else if (strcmp(argv[i], "--reconnect-grace-sec") == 0 && i + 1 < argc) {
+            int val = atoi(argv[++i]);
+            reconnect_grace_sec = (val >= 0 && val <= 60) ? (uint8_t)val : DEFAULT_RECONNECT_GRACE_SEC;
         }
     }
 
@@ -1075,6 +1201,7 @@ int main(int argc, char **argv) {
     ctx.tcp_port = tcp_port;
     ctx.udp_port = udp_port;
     ctx.countdown_sec = countdown_sec;
+    ctx.reconnect_grace_sec = reconnect_grace_sec;
     ctx.server_name = server_name;
 
     sess_mgr_init(&ctx.sm);

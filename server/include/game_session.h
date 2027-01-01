@@ -124,6 +124,12 @@ typedef struct {
     battle_proj_t    projs[MAX_PROJECTILES];
     spectator_slot_t spectators[MAX_SPECTATORS_PER_BATTLE];
 
+    /* Trạng thái tạm dừng chờ nối lại trận (B6) */
+    uint8_t          paused_mask;        /* bit 0 = P1, bit 1 = P2 */
+    uint8_t          pause_notify_mask;  /* bit 0/1: cần báo MATCH_PAUSED sau tick */
+    uint32_t         grace_ms;           /* 0 = xử thua ngay; >0 = chờ nối lại */
+    uint64_t         pause_deadline_ms;
+
     /* Kết quả khi finished == 1 */
     uint32_t         winner_user_id;   /* 0 nếu hoà */
     uint8_t          end_reason;       /* END_REASON_* */
@@ -158,6 +164,14 @@ void battle_handle_udp(battle_manager_t *bm,
                        const uint8_t *payload,
                        size_t payload_len,
                        uint64_t now_ms);
+
+void battle_set_grace_ms(battle_session_t *b, uint32_t grace_ms);
+int  battle_pause_player(battle_session_t *b, uint32_t user_id,
+                         uint64_t now_ms, uint8_t *out_slot);
+uint8_t battle_resume_player(battle_session_t *b, uint32_t user_id,
+                             uint32_t old_token, uint8_t resume_countdown_sec,
+                             uint64_t now_ms, uint8_t *out_slot,
+                             uint32_t *out_new_token);
 
 void battle_tick(battle_session_t *b, uint64_t now_ms);
 void battle_forfeit_user(battle_manager_t *bm, uint32_t user_id, uint8_t reason);

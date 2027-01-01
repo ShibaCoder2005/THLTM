@@ -259,6 +259,9 @@
 #define STATUS_ERR_INTERNAL     9u   /* Lỗi nội bộ server / DB */
 #define STATUS_ERR_RATE_LIMIT   10u  /* Vượt giới hạn tần suất gửi (Rate Limiting - B3) */
 #define STATUS_ERR_SPEC_FULL    11u  /* Trận đã đủ 4 khán giả (Spectator - B1) */
+#define STATUS_ERR_NO_RECON     12u  /* Không tìm thấy trận tạm dừng hoặc token không khớp (B6) */
+
+#define DEFAULT_RECONNECT_GRACE_SEC 0u /* Mặc định 0 (tương thích ngược E2E); bật qua --reconnect-grace-sec */
 
 /* ============================================================
  * 4. DANH MUC OPCODE
@@ -311,6 +314,12 @@ typedef enum {
     OP_TCP_QUEUE_LEAVE_REQ      = 0x22,
     OP_TCP_QUEUE_LEAVE_RESP     = 0x23,
     OP_TCP_MATCH_FOUND          = 0x24,
+
+    /* TCP: Nối lại trận đấu khi mất kết nối (B6: 0x26..0x29) */
+    OP_TCP_RECONNECT_REQ        = 0x26,
+    OP_TCP_RECONNECT_RESP       = 0x27,
+    OP_TCP_MATCH_PAUSED         = 0x28,
+    OP_TCP_MATCH_RESUMED        = 0x29,
 
     /* TCP: Kết thúc trận, Elo, xếp hạng, chat (0x30..0x3F) */
     OP_TCP_SURRENDER_REQ    = 0x30,
@@ -589,6 +598,24 @@ typedef struct {
     char     opponent_name[MAX_USERNAME_LEN];
 } tcp_match_found_t;
 
+/* C -> S  RECONNECT_REQ : 4 byte (gửi lại session_token cũ từ GAME_START) */
+typedef struct {
+    uint32_t session_token;
+} tcp_reconnect_req_t;
+
+/* S -> C  MATCH_PAUSED : 4 byte */
+typedef struct {
+    uint8_t slot;
+    uint8_t grace_sec;
+    uint8_t reserved[2];
+} tcp_match_paused_t;
+
+/* S -> C  MATCH_RESUMED : 4 byte */
+typedef struct {
+    uint8_t countdown_sec;
+    uint8_t reserved[3];
+} tcp_match_resumed_t;
+
 #pragma pack(pop)
 
 /*
@@ -617,5 +644,8 @@ PROTO_STATIC_ASSERT(sizeof(lan_discover_req_t) == 8,   lan_disc_req_8);
 PROTO_STATIC_ASSERT(sizeof(lan_discover_resp_t) == 48, lan_disc_resp_48);
 PROTO_STATIC_ASSERT(sizeof(tcp_queue_join_req_t) == 4, tcp_queue_join_4);
 PROTO_STATIC_ASSERT(sizeof(tcp_match_found_t) == 36,   tcp_match_found_36);
+PROTO_STATIC_ASSERT(sizeof(tcp_reconnect_req_t) == 4,  tcp_recon_req_4);
+PROTO_STATIC_ASSERT(sizeof(tcp_match_paused_t) == 4,   tcp_match_paused_4);
+PROTO_STATIC_ASSERT(sizeof(tcp_match_resumed_t) == 4,  tcp_match_resumed_4);
 
 #endif /* THLTM_PROTOCOL_H */

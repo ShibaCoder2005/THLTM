@@ -216,6 +216,32 @@ public class Main {
             }
 
             @Override
+            public void onMatchPaused(int slot, int graceSec) {
+                gamePanel.onlineMatchPaused = true;
+                gamePanel.onlinePauseGraceSec = graceSec;
+            }
+
+            @Override
+            public void onMatchResumed(int countdownSec) {
+                gamePanel.onlineMatchPaused = false;
+                gamePanel.onlineCountdownSec = countdownSec;
+                gamePanel.onlineMatchStartMs = System.currentTimeMillis();
+            }
+
+            @Override
+            public void onReconnectResp(int status, GameStart start) {
+                if (status == Protocol.STATUS_OK && start != null) {
+                    gamePanel.startOnlineMatch(start, gamePanel.player1.displayName, gamePanel.player2.displayName);
+                    currentCard[0] = CARD_ARENA;
+                    cards.show(root, CARD_ARENA);
+                    gamePanel.requestFocusInWindow();
+                } else {
+                    JOptionPane.showMessageDialog(window, Protocol.statusMessage(status),
+                            "Noi lai tran", JOptionPane.WARNING_MESSAGE);
+                }
+            }
+
+            @Override
             public void onError(String message) {
                 JOptionPane.showMessageDialog(window, message, "Thong bao", JOptionPane.WARNING_MESSAGE);
             }

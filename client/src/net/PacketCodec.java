@@ -163,6 +163,10 @@ public final class PacketCodec {
         return ByteBuffer.allocate(4).order(ByteOrder.BIG_ENDIAN).putInt(roomId).array();
     }
 
+    public static byte[] encodeReconnectReq(int sessionToken) {
+        return ByteBuffer.allocate(4).order(ByteOrder.BIG_ENDIAN).putInt(sessionToken).array();
+    }
+
     public static int decodeRoomId(byte[] payload) {
         return wrapBe(payload).getInt();
     }

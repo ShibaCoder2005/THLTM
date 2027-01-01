@@ -336,6 +336,98 @@ static void apply_emote(battle_slot_t *slot, uint8_t emote_id) {
  *
  * Sau handshake, địa chỉ nguồn không được kiểm tra lại: token là bằng chứng duy nhất.
  */
+void battle_set_grace_ms(battle_session_t *b, uint32_t grace_ms) {
+    if (b != NULL) {
+        b->grace_ms = grace_ms;
+    }
+}
+
+int battle_pause_player(battle_session_t *b, uint32_t user_id,
+                        uint64_t now_ms, uint8_t *out_slot) {
+    uint8_t slot;
+    uint8_t bit;
+
+    if (b == NULL || !b->active || b->finished || b->grace_ms == 0u) {
+        return 0;
+    }
+    if (b->players[0].user_id == user_id) {
+        slot = 0u;
+    } else if (b->players[1].user_id == user_id) {
+        slot = 1u;
+    } else {
+        return 0;
+    }
+    bit = (uint8_t)(1u << slot);
+    if ((b->paused_mask & bit) != 0u) {
+        return 0;
+    }
+    if (b->paused_mask == 0u) {
+        b->pause_deadline_ms = now_ms + (uint64_t)b->grace_ms;
+    }
+    b->paused_mask |= bit;
+    b->players[slot].udp_bound = 0u;
+    b->players[slot].buttons_held = 0u;
+    if (out_slot != NULL) {
+        *out_slot = slot;
+    }
+    return 1;
+}
+
+uint8_t battle_resume_player(battle_session_t *b, uint32_t user_id,
+                             uint32_t old_token, uint8_t resume_countdown_sec,
+                             uint64_t now_ms, uint8_t *out_slot,
+                             uint32_t *out_new_token) {
+    uint8_t slot;
+    uint8_t bit;
+    uint32_t new_tok;
+    static uint32_t s_recon_seq = 1u;
+
+    if (b == NULL || !b->active || b->finished) {
+        return STATUS_ERR_NO_RECON;
+    }
+    if (b->players[0].user_id == user_id) {
+        slot = 0u;
+    } else if (b->players[1].user_id == user_id) {
+        slot = 1u;
+    } else {
+        return STATUS_ERR_NO_RECON;
+    }
+    bit = (uint8_t)(1u << slot);
+    if ((b->paused_mask & bit) == 0u) {
+        return STATUS_ERR_NO_RECON;
+    }
+    if (b->players[slot].session_token != old_token) {
+        return STATUS_ERR_NO_RECON;
+    }
+
+    do {
+        new_tok = (((s_recon_seq++ * 2654435761u) ^ ((uint32_t)rand() << 12) ^ (uint32_t)now_ms)
+                   & (~SPECTATOR_TOKEN_BIT));
+    } while (new_tok == 0u || new_tok == old_token);
+
+    b->players[slot].session_token = new_tok;
+    b->players[slot].udp_bound = 0u;
+    b->players[slot].has_udp_seq = 0u;
+    b->players[slot].buttons_held = 0u;
+    memset(&b->players[slot].sticky, 0, sizeof(b->players[slot].sticky));
+    b->players[slot].last_udp_seen_ms = now_ms;
+
+    b->paused_mask &= (uint8_t)(~bit);
+    if (b->paused_mask == 0u) {
+        b->countdown_ticks = (uint32_t)resume_countdown_sec * TICK_RATE_HZ;
+        b->players[0].last_udp_seen_ms = now_ms;
+        b->players[1].last_udp_seen_ms = now_ms;
+    }
+
+    if (out_slot != NULL) {
+        *out_slot = slot;
+    }
+    if (out_new_token != NULL) {
+        *out_new_token = new_tok;
+    }
+    return STATUS_OK;
+}
+
 void battle_handle_udp(battle_manager_t *bm,
                        int udp_fd,
                        const struct sockaddr_in *src,
@@ -385,6 +477,11 @@ void battle_handle_udp(battle_manager_t *bm,
         return;
     }
     slot->last_udp_seen_ms = now_ms;
+
+    /* Khi trận đang tạm dừng chờ nối lại: vẫn giữ sống UDP nhưng bỏ qua INPUT/EMOTE */
+    if (b->paused_mask != 0u) {
+        return;
+    }
 
     if (hdr_host->opcode == OP_UDP_EMOTE) {
         if (payload_len >= 1u) {
@@ -664,10 +761,38 @@ void battle_tick(battle_session_t *b, uint64_t now_ms) {
         }
     }
 
+    /* [0] Đang tạm dừng chờ nối lại trận (B6): đóng băng vật lý, Sudden Death, dung nham */
+    if (b->paused_mask != 0u) {
+        if ((b->paused_mask & 1u) == 0u) {
+            b->players[0].last_udp_seen_ms = now_ms;
+        }
+        if ((b->paused_mask & 2u) == 0u) {
+            b->players[1].last_udp_seen_ms = now_ms;
+        }
+        if (now_ms >= b->pause_deadline_ms) {
+            b->finished = 1u;
+            b->end_reason = END_REASON_DISCONNECT;
+            b->winner_user_id = (b->paused_mask == 3u)
+                                ? 0u
+                                : ((b->paused_mask & 1u) ? b->players[1].user_id : b->players[0].user_id);
+        }
+        return;
+    }
+
     /* [1] mất mạng: kể cả người chưa từng handshake. Cả hai mất thì hoà. */
     p0_dead = (now_ms > b->players[0].last_udp_seen_ms + UDP_TIMEOUT_MS);
     p1_dead = (now_ms > b->players[1].last_udp_seen_ms + UDP_TIMEOUT_MS);
     if (p0_dead || p1_dead) {
+        if (b->grace_ms > 0u) {
+            uint8_t ps = 0u;
+            if (p0_dead && battle_pause_player(b, b->players[0].user_id, now_ms, &ps)) {
+                b->pause_notify_mask |= (uint8_t)(1u << ps);
+            }
+            if (p1_dead && battle_pause_player(b, b->players[1].user_id, now_ms, &ps)) {
+                b->pause_notify_mask |= (uint8_t)(1u << ps);
+            }
+            return;
+        }
         b->finished = 1u;
         b->end_reason = END_REASON_DISCONNECT;
         b->winner_user_id = (p0_dead && p1_dead) ? 0u : (p0_dead ? b->players[1].user_id : b->players[0].user_id);
